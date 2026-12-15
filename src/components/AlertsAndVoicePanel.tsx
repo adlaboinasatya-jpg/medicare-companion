@@ -26,8 +26,11 @@ import { LANGUAGE_META } from '../data/translations';
 import { getVoiceModelOptions, VoiceModelOption } from '../utils/audio';
 import {
   AutoSmsResult,
+  getAndroidBackgroundAlarmStatus,
   isAndroidAutoSmsGranted,
   isRunningInAndroidApp,
+  NativeBackgroundAlarmStatus,
+  requestAndroidBackgroundPermissions,
   requestAndroidSmsPermission,
 } from '../utils/multiServerClient';
 import { buildRefillReminderMessage, buildSmsHref } from '../utils/phone';
@@ -75,12 +78,26 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
   const [androidPermissionGranted, setAndroidPermissionGranted] = useState(() =>
     isAndroidAutoSmsGranted()
   );
+  const [bgStatus, setBgStatus] = useState<NativeBackgroundAlarmStatus | null>(() =>
+    getAndroidBackgroundAlarmStatus()
+  );
 
   const inAndroidApp = isRunningInAndroidApp();
   const isAndroidBrowser =
     typeof navigator !== 'undefined' &&
     /android/i.test(navigator.userAgent) &&
     !inAndroidApp;
+
+  useEffect(() => {
+    if (!inAndroidApp) return;
+    const refresh = () => {
+      setAndroidPermissionGranted(isAndroidAutoSmsGranted());
+      setBgStatus(getAndroidBackgroundAlarmStatus());
+    };
+    refresh();
+    const id = window.setInterval(refresh, 3000);
+    return () => window.clearInterval(id);
+  }, [inAndroidApp]);
 
   useEffect(() => {
     const sync = () => setVoiceModels(getVoiceModelOptions('en'));
@@ -158,48 +175,53 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
 
         <div className="space-y-4 p-5 sm:p-6">
           {inAndroidApp ? (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#BBF7D0] bg-[#F0FDF4] p-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#16A34A] text-white">
-                  <ShieldCheck className="h-6 w-6" />
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#BBF7D0] bg-[#F0FDF4] p-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#16A34A] text-white">
+                    <ShieldCheck className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-[#14532D]">
+                      {androidPermissionGranted
+                        ? 'CAREPLUSE 24/7 Lock-Screen Alarms & Auto SIM SMS Active!'
+                        : 'Allow SMS & Alarm Permissions Once for 24/7 Automatic Operation'}
+                    </p>
+                    <p className="text-xs font-semibold text-[#166534]">
+                      {bgStatus
+                        ? `${bgStatus.scheduledCount} alarm(s) scheduled with Android AlarmManager — wakes locked phone even when app is closed.`
+                        : 'Uses Android AlarmManager + phone SIM card directly.'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-extrabold text-[#14532D]">
-                    {androidPermissionGranted
-                      ? 'CAREPLUSE Android App Ready — Automatic SIM SMS & Native Voice Active!'
-                      : 'Allow SMS Permission Once for Automatic Sending'}
-                  </p>
-                  <p className="text-xs font-semibold text-[#166534]">
-                    Uses your phone&rsquo;s SIM card directly. Zero accounts, zero servers, zero button taps.
-                  </p>
-                </div>
-              </div>
 
-              <div className="flex flex-wrap gap-2">
-                {!androidPermissionGranted && (
+                <div className="flex flex-wrap gap-2">
+                  {(!androidPermissionGranted ||
+                    (bgStatus &&
+                      (!bgStatus.exactAlarmAllowed ||
+                        !bgStatus.notificationsAllowed ||
+                        !bgStatus.batteryUnrestricted))) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        requestAndroidSmsPermission();
+                        requestAndroidBackgroundPermissions();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#D97706] px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer"
+                    >
+                      <span>Enable 24/7 Lock-Screen &amp; Battery</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      requestAndroidSmsPermission();
-                      window.setTimeout(
-                        () => setAndroidPermissionGranted(isAndroidAutoSmsGranted()),
-                        1500
-                      );
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#D97706] px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer"
+                    disabled={testingAuto}
+                    onClick={handleRunTest}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D] cursor-pointer"
                   >
-                    <span>Allow SMS Permission</span>
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{testingAuto ? 'Sending...' : 'Send Test Automatic SMS Now'}</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={testingAuto}
-                  onClick={handleRunTest}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D] cursor-pointer"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>{testingAuto ? 'Sending...' : 'Send Test Automatic SMS Now'}</span>
-                </button>
+                </div>
               </div>
             </div>
           ) : isAndroidBrowser ? (
@@ -244,15 +266,28 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
                 </div>
               </div>
 
-              <a
-                href={ANDROID_APK_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#0B5D60]/30 bg-white px-4 py-2.5 text-xs font-extrabold text-[#0B5D60] transition hover:bg-[#E6F4F3]"
-              >
-                <Smartphone className="h-4 w-4" />
-                <span>Android Phone APK</span>
-              </a>
+              <div className="flex flex-wrap gap-2">
+                {typeof window !== 'undefined' &&
+                  'Notification' in window &&
+                  Notification.permission !== 'granted' && (
+                    <button
+                      type="button"
+                      onClick={() => Notification.requestPermission().catch(() => {})}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0B5D60] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#084648] cursor-pointer"
+                    >
+                      <span>Enable Desktop Alerts</span>
+                    </button>
+                  )}
+                <a
+                  href={ANDROID_APK_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#0B5D60]/30 bg-white px-4 py-2.5 text-xs font-extrabold text-[#0B5D60] transition hover:bg-[#E6F4F3]"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  <span>Android Phone APK</span>
+                </a>
+              </div>
             </div>
           )}
 

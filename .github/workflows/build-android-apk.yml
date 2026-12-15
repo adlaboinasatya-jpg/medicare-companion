@@ -79,7 +79,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: CAREPLUSE Android App v1.2.1 (Indian Telugu/Hindi/English Voice Models + Auto SIM SMS)
+          name: CAREPLUSE Android App v2.0.0 (24/7 Background Lock-Screen Voice Alarms + Auto SIM SMS)
           body: |
             Clean release-signed `CAREPLUSE.apk` for Android.
             - Speaks the medicine name and exact quantity clearly first (English, Telugu, Hindi) using native Android Text-to-Speech, then starts the alarm chime.

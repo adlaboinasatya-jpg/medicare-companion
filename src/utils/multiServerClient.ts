@@ -14,11 +14,32 @@ export interface AndroidMediCareBridge {
   ) => boolean;
   getNativeVoices?: (langCode: string) => string;
   stopNativeSpeech?: () => void;
+  syncAlarmsJson?: (json: string) => number;
+  consumePendingLockscreenEvents?: () => string;
+  getBackgroundAlarmStatus?: () => string;
+  requestBackgroundPermissions?: () => void;
+}
+
+export interface NativeBackgroundAlarmStatus {
+  exactAlarmAllowed: boolean;
+  notificationsAllowed: boolean;
+  batteryUnrestricted: boolean;
+  scheduledCount: number;
+}
+
+export interface NativeLockscreenEvent {
+  medicineId: string;
+  scheduledTime: string;
+  status: 'taken' | 'missed_alert_sent';
+  actionAt: string;
+  alertMessage?: string;
+  smsSent?: boolean;
 }
 
 declare global {
   interface Window {
     AndroidMediCare?: AndroidMediCareBridge;
+    __onNativeLockscreenSync?: () => void;
   }
 }
 
@@ -56,6 +77,73 @@ export function requestAndroidSmsPermission(): void {
     window.AndroidMediCare?.requestSmsPermission?.();
   } catch {
     // ignore outside Android wrapper
+  }
+}
+
+export function syncNativeAndroidAlarms(payload: {
+  patientName: string;
+  familyName: string;
+  familyPhone: string;
+  language: string;
+  voiceName: string;
+  pitch: number;
+  rate: number;
+  alarms: {
+    medicineId: string;
+    medicineName: string;
+    doseLabel: string;
+    mealLabel: string;
+    spokenText: string;
+    timeHHMM: string;
+    time12h: string;
+  }[];
+}): number {
+  try {
+    if (typeof window === 'undefined' || !window.AndroidMediCare?.syncAlarmsJson) {
+      return 0;
+    }
+    return window.AndroidMediCare.syncAlarmsJson(JSON.stringify(payload));
+  } catch {
+    return 0;
+  }
+}
+
+export function consumeNativeLockscreenEvents(): NativeLockscreenEvent[] {
+  try {
+    if (
+      typeof window === 'undefined' ||
+      !window.AndroidMediCare?.consumePendingLockscreenEvents
+    ) {
+      return [];
+    }
+    const raw = window.AndroidMediCare.consumePendingLockscreenEvents();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as NativeLockscreenEvent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function getAndroidBackgroundAlarmStatus(): NativeBackgroundAlarmStatus | null {
+  try {
+    if (
+      typeof window === 'undefined' ||
+      !window.AndroidMediCare?.getBackgroundAlarmStatus
+    ) {
+      return null;
+    }
+    const raw = window.AndroidMediCare.getBackgroundAlarmStatus();
+    return JSON.parse(raw) as NativeBackgroundAlarmStatus;
+  } catch {
+    return null;
+  }
+}
+
+export function requestAndroidBackgroundPermissions(): void {
+  try {
+    window.AndroidMediCare?.requestBackgroundPermissions?.();
+  } catch {
+    // ignore
   }
 }
 

@@ -25,6 +25,7 @@ import {
   buildTakenVoiceMessage,
   formatDoseLabel,
   LANGUAGE_META,
+  MEAL_TIMING_LABELS,
   UI_STRINGS,
 } from './data/translations';
 import {
@@ -37,8 +38,10 @@ import {
 } from './utils/audio';
 import { buildMissedMedicineMessage } from './utils/phone';
 import {
+  consumeNativeLockscreenEvents,
   dispatchAutomaticSms,
   isRunningInAndroidApp,
+  syncNativeAndroidAlarms,
 } from './utils/multiServerClient';
 import {
   DEFAULT_AUTO_ALERT_CONFIG,
@@ -214,6 +217,126 @@ export function App() {
     [voiceSettings]
   );
 
+  // Sync all scheduled medicines to Android's native 24/7 AlarmManager (works when app closed / screen locked!)
+  useEffect(() => {
+    if (!profile || !isRunningInAndroidApp()) return;
+    const alarms = medicines.flatMap((med) =>
+      med.times.map((timeHHMM) => ({
+        medicineId: med.id,
+        medicineName: med.name,
+        doseLabel: formatDoseLabel(med.kind, med.doseAmount, voiceSettings.language),
+        mealLabel: MEAL_TIMING_LABELS[voiceSettings.language][med.mealTiming],
+        spokenText: buildAlarmVoiceMessage({
+          language: voiceSettings.language,
+          patientName: profile.patientName,
+          medicineName: med.name,
+          kind: med.kind,
+          doseAmount: med.doseAmount,
+          mealTiming: med.mealTiming,
+        }),
+        timeHHMM,
+        time12h: formatTime12h(timeHHMM),
+      }))
+    );
+
+    syncNativeAndroidAlarms({
+      patientName: profile.patientName,
+      familyName: primaryFamily.name,
+      familyPhone: primaryFamily.phone,
+      language: voiceSettings.language,
+      voiceName: voiceSettings.preferredVoiceURI.en || '',
+      pitch: voiceSettings.pitch,
+      rate: voiceSettings.rate,
+      alarms,
+    });
+  }, [medicines, primaryFamily.name, primaryFamily.phone, profile, voiceSettings]);
+
+  // Sync any doses marked TAKEN or MISSED natively on the Android Lock Screen while app was closed
+  const syncPendingLockscreenEvents = useCallback(() => {
+    const events = consumeNativeLockscreenEvents();
+    if (events.length === 0) return;
+
+    const todayKey = getTodayDateKey();
+    events.forEach((ev) => {
+      const key = makeDoseLogKey(todayKey, ev.medicineId, ev.scheduledTime);
+      if (ev.status === 'taken') {
+        setDoseLogs((prev) => {
+          if (prev[key]?.status === 'taken') return prev;
+          return {
+            ...prev,
+            [key]: {
+              id: key,
+              date: todayKey,
+              medicineId: ev.medicineId,
+              scheduledTime: ev.scheduledTime,
+              status: 'taken',
+              actionAt: ev.actionAt || formatCurrentTimeShort(),
+            },
+          };
+        });
+        setMedicines((prev) =>
+          prev.map((m) =>
+            m.id === ev.medicineId
+              ? { ...m, remainingCount: Math.max(0, m.remainingCount - m.doseAmount) }
+              : m
+          )
+        );
+      } else if (ev.status === 'missed_alert_sent') {
+        const med = medicines.find((m) => m.id === ev.medicineId);
+        setDoseLogs((prev) => ({
+          ...prev,
+          [key]: {
+            id: key,
+            date: todayKey,
+            medicineId: ev.medicineId,
+            scheduledTime: ev.scheduledTime,
+            status: 'missed_alert_sent',
+            actionAt: ev.actionAt || formatCurrentTimeShort(),
+          },
+        }));
+        if (med) {
+          setMissedAlerts((prev) => [
+            {
+              id: `alert-lock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              doseLogKey: key,
+              medicineId: med.id,
+              medicineName: med.name,
+              medicineKind: med.kind,
+              doseLabel: formatDoseLabel(med.kind, med.doseAmount, 'en'),
+              scheduledTime: ev.scheduledTime,
+              triggeredAt: ev.actionAt || formatCurrentTimeShort(),
+              message:
+                ev.alertMessage ||
+                buildMissedMedicineMessage({
+                  patientName: profile?.patientName || 'Patient',
+                  medicineName: med.name,
+                  doseLabel: formatDoseLabel(med.kind, med.doseAmount, 'en'),
+                  scheduledTime12h: formatTime12h(ev.scheduledTime),
+                }),
+              smsOpened: Boolean(ev.smsSent),
+              whatsappOpened: false,
+              autoStatus: ev.smsSent ? 'sent' : 'failed',
+              autoSmsDelivered: Boolean(ev.smsSent),
+              autoStatusNote: ev.smsSent
+                ? 'Automatic SMS sent from lock screen via phone SIM'
+                : 'Triggered on lock screen',
+              resolved: false,
+            },
+            ...prev,
+          ]);
+        }
+      }
+    });
+  }, [medicines, profile?.patientName]);
+
+  useEffect(() => {
+    syncPendingLockscreenEvents();
+    window.__onNativeLockscreenSync = syncPendingLockscreenEvents;
+    return () => {
+      window.__onNativeLockscreenSync = undefined;
+    };
+  }, [syncPendingLockscreenEvents]);
+
   // Launch full-screen medicine alarm popup:
   // STEP 1: Speak the full medicine name & exact quantity clearly FIRST (no alarm chime over voice)
   // STEP 2: Only AFTER the voice finishes speaking, start the repeating alarm chime!
@@ -242,6 +365,24 @@ export function App() {
 
       if (!isManualTest) {
         triggeredAutoKeysRef.current.add(doseLogKey);
+      }
+
+      // Desktop/laptop browser OS notification when window is minimized/backgrounded
+      if (
+        !isRunningInAndroidApp() &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification(`CAREPLUSE — Time for ${med.name}`, {
+            body: `Take ${formatDoseLabel(med.kind, med.doseAmount, voiceSettings.language)} • ${formatTime12h(scheduledTime)}`,
+            icon: `${import.meta.env.BASE_URL}icon-512.png`,
+            requireInteraction: true,
+          });
+        } catch {
+          // ignore
+        }
       }
 
       if (voiceSettings.autoSpeak) {

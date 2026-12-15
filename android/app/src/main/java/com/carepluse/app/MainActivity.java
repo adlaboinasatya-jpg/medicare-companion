@@ -2,12 +2,16 @@ package com.carepluse.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.AlarmManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -33,7 +37,7 @@ import org.json.JSONObject;
 public class MainActivity extends AppCompatActivity {
     private static final String APP_URL =
         "https://adlaboinasatya-jpg.github.io/medicare-companion/";
-    private static final int SMS_PERMISSION_REQUEST_CODE = 1001;
+    private static final int PERMISSIONS_REQUEST_CODE = 1001;
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -62,6 +66,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        AlarmReceiver.ensureChannel(this);
         initNativeTextToSpeech();
 
         webView = new WebView(this);
@@ -123,8 +128,22 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        requestSmsPermissionIfNeeded();
+        requestRequiredPermissions();
         webView.loadUrl(APP_URL);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Notify web app to sync any doses taken/missed on the lock screen while app was closed
+        if (webView != null) {
+            webView.post(() ->
+                webView.evaluateJavascript(
+                    "if (window.__onNativeLockscreenSync) { window.__onNativeLockscreenSync(); }",
+                    null
+                )
+            );
+        }
     }
 
     private void initNativeTextToSpeech() {
@@ -142,8 +161,7 @@ public class MainActivity extends AppCompatActivity {
 
                 textToSpeech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
-                    public void onStart(String utteranceId) {
-                    }
+                    public void onStart(String utteranceId) {}
 
                     @Override
                     public void onDone(String utteranceId) {
@@ -174,13 +192,62 @@ public class MainActivity extends AppCompatActivity {
             == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void requestSmsPermissionIfNeeded() {
+    private boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true;
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean canScheduleExactAlarms() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true;
+        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    private boolean isIgnoringBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void requestRequiredPermissions() {
+        ArrayList<String> needed = new ArrayList<>();
         if (!hasSmsPermission()) {
+            needed.add(Manifest.permission.SEND_SMS);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!needed.isEmpty()) {
             ActivityCompat.requestPermissions(
                 this,
-                new String[] { Manifest.permission.SEND_SMS },
-                SMS_PERMISSION_REQUEST_CODE
+                needed.toArray(new String[0]),
+                PERMISSIONS_REQUEST_CODE
             );
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private void openBackgroundOptimizationSettings() {
+        if (!hasNotificationPermission() || !hasSmsPermission()) {
+            requestRequiredPermissions();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !canScheduleExactAlarms()) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isIgnoringBatteryOptimizations()) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -211,7 +278,6 @@ public class MainActivity extends AppCompatActivity {
             }
             if (matching.isEmpty()) return null;
 
-            // Exact native voice name selected by user
             if (preferredVoiceName != null && !preferredVoiceName.isEmpty()
                     && !preferredVoiceName.startsWith("preset:")) {
                 for (Voice v : matching) {
@@ -221,7 +287,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            // Preset matching (e.g. Indian Telugu Female vs Male)
             boolean wantMale = preferredVoiceName != null && preferredVoiceName.contains("-male");
             boolean wantFemale = preferredVoiceName != null
                 && (preferredVoiceName.contains("-female") || preferredVoiceName.contains("-elder"));
@@ -236,10 +301,10 @@ public class MainActivity extends AppCompatActivity {
                 if (v.getQuality() >= Voice.QUALITY_HIGH) score += 25;
                 if (!v.isNetworkConnectionRequired()) score += 10;
 
-                if (wantMale && (name.contains("tem") || name.contains("male") || name.contains("mohan") || name.contains("madhur"))) {
+                if (wantMale && (name.contains("tem") || name.contains("male") || name.contains("prabhat") || name.contains("rishi"))) {
                     score += 50;
                 }
-                if (wantFemale && (name.contains("tef") || name.contains("female") || name.contains("shruti") || name.contains("swara"))) {
+                if (wantFemale && (name.contains("tef") || name.contains("female") || name.contains("neerja") || name.contains("veena"))) {
                     score += 50;
                 }
 
@@ -283,7 +348,35 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void requestSmsPermission() {
-            runOnUiThread(MainActivity.this::requestSmsPermissionIfNeeded);
+            runOnUiThread(MainActivity.this::requestRequiredPermissions);
+        }
+
+        @JavascriptInterface
+        public int syncAlarmsJson(String json) {
+            return AlarmScheduler.syncAndScheduleAll(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
+        public String consumePendingLockscreenEvents() {
+            return AlarmStore.consumePendingEvents(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getBackgroundAlarmStatus() {
+            JSONObject obj = new JSONObject();
+            try {
+                obj.put("exactAlarmAllowed", canScheduleExactAlarms());
+                obj.put("notificationsAllowed", hasNotificationPermission());
+                obj.put("batteryUnrestricted", isIgnoringBatteryOptimizations());
+                obj.put("scheduledCount", AlarmStore.getScheduledIds(MainActivity.this).length());
+            } catch (Exception ignored) {
+            }
+            return obj.toString();
+        }
+
+        @JavascriptInterface
+        public void requestBackgroundPermissions() {
+            runOnUiThread(MainActivity.this::openBackgroundOptimizationSettings);
         }
 
         @JavascriptInterface
@@ -305,20 +398,14 @@ public class MainActivity extends AppCompatActivity {
                     String nameLower = v.getName().toLowerCase(Locale.US);
                     String tag = v.getLocale().toLanguageTag();
                     String genderHint =
-                        (nameLower.contains("tem") || nameLower.contains("male"))
+                        (nameLower.contains("male") && !nameLower.contains("female"))
                             ? "Male"
-                            : (nameLower.contains("tef") || nameLower.contains("female"))
+                            : nameLower.contains("female")
                             ? "Female"
                             : ("Voice " + idx);
-                    String langLabel =
-                        "te".equals(prefix)
-                            ? "Indian Telugu"
-                            : "hi".equals(prefix)
-                            ? "Indian Hindi"
-                            : "Indian English";
                     JSONObject obj = new JSONObject();
                     obj.put("id", v.getName());
-                    obj.put("label", "Android " + langLabel + " • " + genderHint + " (" + tag + ")");
+                    obj.put("label", "Android English • " + genderHint + " (" + tag + ")");
                     obj.put("lang", tag);
                     arr.put(obj);
                     idx++;
@@ -396,7 +483,7 @@ public class MainActivity extends AppCompatActivity {
             String trimmed = rawPhone.trim();
             boolean hasPlus = trimmed.startsWith("+");
             String digits = trimmed.replaceAll("[^0-9]", "");
-            if (digits.length() < 7 || digits.length() > 15) {
+            if (digits.length() < 7 || digits.length() <= 0 || digits.length() > 15) {
                 return "ERR:INVALID_PHONE";
             }
             String cleanPhone = hasPlus ? ("+" + digits) : digits;
