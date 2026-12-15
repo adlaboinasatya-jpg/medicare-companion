@@ -1017,37 +1017,7 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
               </label>
             </div>
           </div>
-
-          {/* Real-Time Support Call System right inside Overview */}
-          <div className="lg:col-span-12">
-            <SupportCallPanel
-              mode="caregiver"
-              settings={settings}
-              callLogs={callLogs}
-              onUpdateElderlyContact={onUpdateElderlyContact}
-              onAddFamilyContact={onAddFamilyContact}
-              onUpdateFamilyContact={onUpdateFamilyContact}
-              onDeleteFamilyContact={onDeleteFamilyContact}
-              onSetPrimaryFamilyContact={onSetPrimaryFamilyContact}
-              onInitiateRealCall={onInitiateRealCall}
-            />
-          </div>
         </div>
-      )}
-
-      {/* TAB: DEDICATED REAL-TIME SUPPORT CALLS & CONTACTS */}
-      {activeTab === 'support' && (
-        <SupportCallPanel
-          mode="caregiver"
-          settings={settings}
-          callLogs={callLogs}
-          onUpdateElderlyContact={onUpdateElderlyContact}
-          onAddFamilyContact={onAddFamilyContact}
-          onUpdateFamilyContact={onUpdateFamilyContact}
-          onDeleteFamilyContact={onDeleteFamilyContact}
-          onSetPrimaryFamilyContact={onSetPrimaryFamilyContact}
-          onInitiateRealCall={onInitiateRealCall}
-        />
       )}
     </main>
   );
