@@ -298,14 +298,14 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
                   {expiredAlert?.autoStatus === 'not_configured' && (
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-2 text-[11px] font-bold text-[#7F1D1D]">
                       <span>
-                        Install the CAREPLUSE Android App (APK) to send this SMS automatically via SIM with 0 taps.
+                        Automatic 0-tap SIM SMS runs on the CAREPLUSE Android phone app (or via an SMS webhook in Alerts &amp; Voice).
                       </span>
                       <button
                         type="button"
                         onClick={onOpenAutoSetup}
                         className="rounded-lg bg-[#0B5D60] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#084648] cursor-pointer"
                       >
-                        Get Android APK
+                        SMS Settings
                       </button>
                     </div>
                   )}

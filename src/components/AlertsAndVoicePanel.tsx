@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Laptop,
   MessageSquare,
   Radio,
   RefreshCw,
@@ -76,6 +77,10 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
   );
 
   const inAndroidApp = isRunningInAndroidApp();
+  const isAndroidBrowser =
+    typeof navigator !== 'undefined' &&
+    /android/i.test(navigator.userAgent) &&
+    !inAndroidApp;
 
   useEffect(() => {
     const sync = () =>
@@ -188,7 +193,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
                 </button>
               </div>
             </div>
-          ) : (
+          ) : isAndroidBrowser ? (
             <div className="flex flex-col justify-between gap-4 rounded-2xl border-2 border-[#0B5D60]/25 bg-[#F2FAFA] p-5 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3.5">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0B5D60] text-white shadow-xs">
@@ -212,6 +217,32 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
               >
                 <Download className="h-4 w-4" />
                 <span>Download CAREPLUSE App (APK)</span>
+              </a>
+            </div>
+          ) : (
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#CBE0DF] bg-[#F4FAFA] p-5 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#0B5D60] text-white shadow-xs">
+                  <Laptop className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#102427]">
+                    CAREPLUSE Web App Active on This Device
+                  </h3>
+                  <p className="mt-1 text-xs font-semibold leading-relaxed text-[#4B646B]">
+                    All voice alarms (English, తెలుగు, हिन्दी), AM/PM schedules, tablet/syrup stock tracking, and refill alerts run directly here on your laptop or iPad. For <strong>automatic SIM-card SMS</strong>, install CAREPLUSE on the patient&rsquo;s Android phone (or connect an optional SMS webhook below).
+                  </p>
+                </div>
+              </div>
+
+              <a
+                href={ANDROID_APK_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#0B5D60]/30 bg-white px-4 py-2.5 text-xs font-extrabold text-[#0B5D60] transition hover:bg-[#E6F4F3]"
+              >
+                <Smartphone className="h-4 w-4" />
+                <span>Android Phone APK</span>
               </a>
             </div>
           )}

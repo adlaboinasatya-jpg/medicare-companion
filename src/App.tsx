@@ -423,7 +423,7 @@ export function App() {
     } else {
       showToast(
         `5-Min Missed Alert: ${activeAlarmMed.name}`,
-        `Install the CAREPLUSE Android App (APK) in Alerts tab for 0-tap automatic SIM SMS, or tap Send SMS.`,
+        `Tap Send SMS to notify ${primaryFamily.name} (${primaryFamily.phone}).`,
         'alert'
       );
     }
