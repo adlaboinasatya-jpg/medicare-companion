@@ -421,17 +421,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-xl font-extrabold text-[#102427] sm:text-2xl">
+              <h3 className="text-xl font-extrabold text-white sm:text-2xl">
                 Today&rsquo;s Schedule
               </h3>
-              <p className="text-xs font-semibold text-[#526D73]">
+              <p className="text-xs font-semibold text-[#CBD5E1]">
                 Press the green Taken button after taking each medicine
               </p>
             </div>
             <button
               type="button"
               onClick={onGoToRegister}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-[#0B5D60] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#084648] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-[#14B8A6] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#0D9488] cursor-pointer"
             >
               <PlusCircle className="h-4 w-4" />
               <span>Add Medicine</span>

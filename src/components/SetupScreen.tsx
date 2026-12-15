@@ -133,10 +133,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
         {/* Step Intro */}
         <div className="text-center">
-          <h2 className="text-2xl font-extrabold tracking-tight text-[#102427] sm:text-3xl">
+          <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Set Up Patient &amp; Family Contacts
           </h2>
-          <p className="mx-auto mt-1.5 max-w-xl text-sm font-medium text-[#526D73]">
+          <p className="mx-auto mt-1.5 max-w-xl text-sm font-medium text-[#CBD5E1]">
             Enter the patient&rsquo;s details and the family member who should receive automatic 5-minute missed-medicine SMS alerts.
           </p>
         </div>
@@ -308,17 +308,17 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               <ArrowRight className="h-5 w-5" />
             </button>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-bold text-[#4B646B]">
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-bold text-[#E2E8F0]">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-[#16A34A]" />
+                <CheckCircle2 className="h-4 w-4 text-[#4ADE80]" />
                 Mobile, Tablet &amp; Laptop App
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <BellRing className="h-4 w-4 text-[#D97706]" />
+                <BellRing className="h-4 w-4 text-[#FBBF24]" />
                 AM / PM Smart Voice Alarms
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Volume2 className="h-4 w-4 text-[#0B5D60]" />
+                <Volume2 className="h-4 w-4 text-[#5EEAD4]" />
                 English • తెలుగు • हिन्दी
               </span>
             </div>
