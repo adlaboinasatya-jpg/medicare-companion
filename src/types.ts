@@ -71,15 +71,39 @@ export interface HistoryEntry {
   action: string;
   actor: string;
   stockChange?: string;
-  type: 'taken' | 'missed' | 'alert' | 'refill' | 'registered';
+  type: 'taken' | 'missed' | 'alert' | 'refill' | 'registered' | 'call';
+}
+
+export interface FamilyContact {
+  id: string;
+  name: string;
+  relation: string;
+  phone: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
+export interface CallLogEntry {
+  id: string;
+  timestamp: string;
+  targetName: string;
+  targetRelation: string;
+  targetPhone: string;
+  targetRole: 'elderly' | 'family';
+  channel: 'Phone Call' | 'SMS' | 'WhatsApp';
+  initiatedFrom: 'elderly' | 'caregiver' | 'voice' | 'alarm';
+  durationSeconds?: number;
 }
 
 export interface AppSettings {
   language: Language;
   elderlyName: string;
+  elderlyPhone: string;
+  elderlyNotes: string;
   caregiverName: string;
   caregiverRelation: string;
   caregiverPhone: string;
+  familyContacts: FamilyContact[];
   gracePeriodMinutes: number;
   demoFastGraceMode: boolean; // When true, grace timer is 15 seconds for live demo
   voiceAutoSpeak: boolean;

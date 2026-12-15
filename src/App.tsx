@@ -2,14 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BellRing, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import {
   AppSettings,
+  CallLogEntry,
   DoseRecord,
+  FamilyContact,
   FamilyNotification,
   HistoryEntry,
   Language,
   Medicine,
 } from './types';
 import {
+  INITIAL_CALL_LOGS,
   INITIAL_DOSES,
+  INITIAL_FAMILY_CONTACTS,
   INITIAL_HISTORY,
   INITIAL_MEDICINES,
   INITIAL_NOTIFICATIONS,
@@ -28,6 +32,7 @@ import {
   stopSpeaking,
 } from './utils/audio';
 import { formatTime12h, getCurrentFormattedTime } from './utils/time';
+import { triggerRealPhoneCall } from './utils/phone';
 import { Navbar } from './components/Navbar';
 import { ElderlyView } from './components/ElderlyView';
 import { CaregiverDashboard } from './components/CaregiverDashboard';
@@ -41,7 +46,39 @@ interface PersistedState {
   doses: DoseRecord[];
   notifications: FamilyNotification[];
   history: HistoryEntry[];
+  callLogs: CallLogEntry[];
   settings: AppSettings;
+}
+
+function normalizeSettings(raw?: Partial<AppSettings>): AppSettings {
+  const merged: AppSettings = { ...INITIAL_SETTINGS, ...(raw ?? {}) };
+  let contacts: FamilyContact[] =
+    Array.isArray(merged.familyContacts) && merged.familyContacts.length > 0
+      ? merged.familyContacts
+      : INITIAL_FAMILY_CONTACTS.map((c) =>
+          c.isPrimary
+            ? {
+                ...c,
+                name: merged.caregiverName || c.name,
+                relation: merged.caregiverRelation || c.relation,
+                phone: merged.caregiverPhone || c.phone,
+              }
+            : c
+        );
+
+  if (!contacts.some((c) => c.isPrimary)) {
+    contacts = contacts.map((c, idx) => ({ ...c, isPrimary: idx === 0 }));
+  }
+  const primary = contacts.find((c) => c.isPrimary) ?? contacts[0];
+  return {
+    ...merged,
+    elderlyPhone: merged.elderlyPhone || INITIAL_SETTINGS.elderlyPhone,
+    elderlyNotes: merged.elderlyNotes || INITIAL_SETTINGS.elderlyNotes,
+    caregiverName: primary.name,
+    caregiverRelation: primary.relation,
+    caregiverPhone: primary.phone,
+    familyContacts: contacts,
+  };
 }
 
 function loadState(): PersistedState {
@@ -53,7 +90,8 @@ function loadState(): PersistedState {
         doses: INITIAL_DOSES,
         notifications: INITIAL_NOTIFICATIONS,
         history: INITIAL_HISTORY,
-        settings: INITIAL_SETTINGS,
+        callLogs: INITIAL_CALL_LOGS,
+        settings: normalizeSettings(INITIAL_SETTINGS),
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
@@ -62,7 +100,8 @@ function loadState(): PersistedState {
       doses: parsed.doses ?? INITIAL_DOSES,
       notifications: parsed.notifications ?? INITIAL_NOTIFICATIONS,
       history: parsed.history ?? INITIAL_HISTORY,
-      settings: { ...INITIAL_SETTINGS, ...(parsed.settings ?? {}) },
+      callLogs: parsed.callLogs ?? INITIAL_CALL_LOGS,
+      settings: normalizeSettings(parsed.settings),
     };
   } catch {
     return {
@@ -70,7 +109,8 @@ function loadState(): PersistedState {
       doses: INITIAL_DOSES,
       notifications: INITIAL_NOTIFICATIONS,
       history: INITIAL_HISTORY,
-      settings: INITIAL_SETTINGS,
+      callLogs: INITIAL_CALL_LOGS,
+      settings: normalizeSettings(INITIAL_SETTINGS),
     };
   }
 }
@@ -88,12 +128,14 @@ export function App() {
   const initial = useMemo(() => loadState(), []);
 
   const [mode, setMode] = useState<'elderly' | 'caregiver'>('elderly');
+  const [supportFocusSignal, setSupportFocusSignal] = useState<number>(0);
   const [medicines, setMedicines] = useState<Medicine[]>(initial.medicines);
   const [doses, setDoses] = useState<DoseRecord[]>(initial.doses);
   const [notifications, setNotifications] = useState<FamilyNotification[]>(
     initial.notifications
   );
   const [history, setHistory] = useState<HistoryEntry[]>(initial.history);
+  const [callLogs, setCallLogs] = useState<CallLogEntry[]>(initial.callLogs);
   const [settings, setSettings] = useState<AppSettings>(initial.settings);
 
   // Active Smart Alarm state
@@ -111,11 +153,13 @@ export function App() {
   const [lastVoiceReply, setLastVoiceReply] = useState('');
   const stopRecRef = useRef<(() => void) | null>(null);
 
-  // Call Family Modal state
+  // Active Real-Time Support Call Modal state
   const [callTarget, setCallTarget] = useState<{
+    logId: string;
     name: string;
     relation: string;
     phone: string;
+    role: 'elderly' | 'family';
   } | null>(null);
 
   // Floating Toast state
@@ -129,13 +173,14 @@ export function App() {
         doses,
         notifications,
         history,
+        callLogs,
         settings,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
-  }, [medicines, doses, notifications, history, settings]);
+  }, [medicines, doses, notifications, history, callLogs, settings]);
 
   const showToast = useCallback((next: Omit<ToastState, 'id'>) => {
     const id = `toast-${Date.now()}`;
@@ -499,36 +544,298 @@ export function App() {
     [doses, medicines, settings.caregiverName]
   );
 
-  const handleCallFamily = useCallback(() => {
-    stopRepeatingChime();
-    const nowTime = getCurrentFormattedTime();
-    setCallTarget({
-      name: settings.caregiverName,
-      relation: settings.caregiverRelation,
-      phone: settings.caregiverPhone,
-    });
-    setNotifications((prev) => [
-      {
-        id: `notif-call-${Date.now()}`,
-        type: 'call_requested',
-        title: `${settings.elderlyName} Requested a Call`,
-        message: `Voice/One-Tap family call placed to ${settings.caregiverName} (${settings.caregiverPhone}).`,
-        timestamp: nowTime,
-        read: false,
-        severity: 'info',
-        channel: 'Emergency Call',
-      },
-      ...prev,
-    ]);
-  }, [settings]);
+  const initiateRealSupportCall = useCallback(
+    (target: {
+      name: string;
+      relation: string;
+      phone: string;
+      role: 'elderly' | 'family';
+      channel: 'Phone Call' | 'SMS' | 'WhatsApp';
+      initiatedFrom?: 'elderly' | 'caregiver' | 'voice' | 'alarm';
+      skipDialTrigger?: boolean;
+    }) => {
+      stopRepeatingChime();
+      const nowTime = getCurrentFormattedTime();
+      const logId = `call-${Date.now()}`;
+      const initiatedFrom =
+        target.initiatedFrom ?? (mode === 'elderly' ? 'elderly' : 'caregiver');
 
-  const handleCallElderly = useCallback(() => {
-    setCallTarget({
-      name: settings.elderlyName,
-      relation: 'Elderly Care Recipient',
-      phone: '+91 98480 54321',
+      const newLog: CallLogEntry = {
+        id: logId,
+        timestamp: `Today, ${nowTime}`,
+        targetName: target.name,
+        targetRelation: target.relation,
+        targetPhone: target.phone,
+        targetRole: target.role,
+        channel: target.channel,
+        initiatedFrom,
+      };
+      setCallLogs((prev) => [newLog, ...prev]);
+
+      setHistory((prev) => [
+        {
+          id: `hist-call-${Date.now()}`,
+          timestamp: `Today, ${nowTime}`,
+          medicineName: 'Support Call System',
+          action: `${target.channel} placed to ${target.name} (${target.relation}) — ${target.phone}`,
+          actor:
+            initiatedFrom === 'voice'
+              ? `${settings.elderlyName} (Voice Command)`
+              : initiatedFrom === 'alarm'
+              ? `${settings.elderlyName} (Smart Alarm)`
+              : initiatedFrom === 'caregiver'
+              ? `${settings.caregiverName} (Caregiver)`
+              : `${settings.elderlyName} (Elderly Mode)`,
+          type: 'call',
+        },
+        ...prev,
+      ]);
+
+      if (target.role === 'family') {
+        setNotifications((prev) => [
+          {
+            id: `notif-call-${Date.now()}`,
+            type: 'call_requested',
+            title: `${settings.elderlyName} Initiated Real ${target.channel}`,
+            message: `Direct ${target.channel.toLowerCase()} connected to ${target.name} (${target.relation}) at ${target.phone}.`,
+            timestamp: nowTime,
+            read: false,
+            severity: 'info',
+            channel: 'Emergency Call',
+          },
+          ...prev,
+        ]);
+      }
+
+      if (target.channel === 'Phone Call') {
+        if (!target.skipDialTrigger) {
+          triggerRealPhoneCall(target.phone);
+        }
+        setCallTarget({
+          logId,
+          name: target.name,
+          relation: target.relation,
+          phone: target.phone,
+          role: target.role,
+        });
+      } else {
+        showToast({
+          title: `Opening ${target.channel} for ${target.name}`,
+          body: `Connecting directly to ${target.phone}.`,
+          tone: 'info',
+        });
+      }
+    },
+    [mode, settings.caregiverName, settings.elderlyName, showToast]
+  );
+
+  const handleEndCall = useCallback(
+    (durationSeconds: number) => {
+      if (callTarget) {
+        setCallLogs((prev) =>
+          prev.map((entry) =>
+            entry.id === callTarget.logId
+              ? { ...entry, durationSeconds }
+              : entry
+          )
+        );
+      }
+      setCallTarget(null);
+    },
+    [callTarget]
+  );
+
+  const handleCallFamily = useCallback(
+    (
+      initiatedFrom: 'elderly' | 'caregiver' | 'voice' | 'alarm' = 'elderly',
+      skipDialTrigger = false
+    ) => {
+      const primary =
+        settings.familyContacts.find((c) => c.isPrimary) ??
+        settings.familyContacts[0];
+      initiateRealSupportCall({
+        name: primary?.name ?? settings.caregiverName,
+        relation: primary?.relation ?? settings.caregiverRelation,
+        phone: primary?.phone ?? settings.caregiverPhone,
+        role: 'family',
+        channel: 'Phone Call',
+        initiatedFrom,
+        skipDialTrigger,
+      });
+    },
+    [initiateRealSupportCall, settings]
+  );
+
+  const handleCallElderly = useCallback(
+    (skipDialTrigger = false) => {
+      initiateRealSupportCall({
+        name: settings.elderlyName,
+        relation: 'Elderly Person',
+        phone: settings.elderlyPhone,
+        role: 'elderly',
+        channel: 'Phone Call',
+        initiatedFrom: 'caregiver',
+        skipDialTrigger,
+      });
+    },
+    [initiateRealSupportCall, settings.elderlyName, settings.elderlyPhone]
+  );
+
+  // Contact Management Handlers (Elderly Person + Family Contacts)
+  const handleUpdateElderlyContact = useCallback(
+    (data: { elderlyName: string; elderlyPhone: string; elderlyNotes: string }) => {
+      setSettings((prev) => ({
+        ...prev,
+        elderlyName: data.elderlyName,
+        elderlyPhone: data.elderlyPhone,
+        elderlyNotes: data.elderlyNotes,
+      }));
+      showToast({
+        title: 'Elderly Contact Updated',
+        body: `Saved ${data.elderlyName} (${data.elderlyPhone}) for real-time phone calls.`,
+        tone: 'success',
+      });
+    },
+    [showToast]
+  );
+
+  const handleAddFamilyContact = useCallback(
+    (contact: Omit<FamilyContact, 'id'>) => {
+      const newContact: FamilyContact = {
+        ...contact,
+        id: `fam-${Date.now()}`,
+      };
+      setSettings((prev) => {
+        const baseList = contact.isPrimary
+          ? prev.familyContacts.map((c) => ({ ...c, isPrimary: false }))
+          : prev.familyContacts;
+        const nextList = [...baseList, newContact];
+        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
+        return {
+          ...prev,
+          familyContacts: nextList,
+          caregiverName: primary.name,
+          caregiverRelation: primary.relation,
+          caregiverPhone: primary.phone,
+        };
+      });
+      showToast({
+        title: 'Family Contact Added',
+        body: `${contact.name} (${contact.phone}) is ready for one-tap phone calls.`,
+        tone: 'success',
+      });
+    },
+    [showToast]
+  );
+
+  const handleUpdateFamilyContact = useCallback(
+    (id: string, updates: Partial<FamilyContact>) => {
+      setSettings((prev) => {
+        const nextList = prev.familyContacts.map((c) =>
+          c.id === id ? { ...c, ...updates } : c
+        );
+        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
+        return {
+          ...prev,
+          familyContacts: nextList,
+          caregiverName: primary?.name ?? prev.caregiverName,
+          caregiverRelation: primary?.relation ?? prev.caregiverRelation,
+          caregiverPhone: primary?.phone ?? prev.caregiverPhone,
+        };
+      });
+      showToast({
+        title: 'Family Contact Updated',
+        body: 'Phone number and contact details saved.',
+        tone: 'success',
+      });
+    },
+    [showToast]
+  );
+
+  const handleDeleteFamilyContact = useCallback(
+    (id: string) => {
+      setSettings((prev) => {
+        if (prev.familyContacts.length <= 1) return prev;
+        let nextList = prev.familyContacts.filter((c) => c.id !== id);
+        if (!nextList.some((c) => c.isPrimary) && nextList.length > 0) {
+          nextList = nextList.map((c, idx) => ({ ...c, isPrimary: idx === 0 }));
+        }
+        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
+        return {
+          ...prev,
+          familyContacts: nextList,
+          caregiverName: primary.name,
+          caregiverRelation: primary.relation,
+          caregiverPhone: primary.phone,
+        };
+      });
+      showToast({
+        title: 'Family Contact Removed',
+        body: 'Contact list updated.',
+        tone: 'info',
+      });
+    },
+    [showToast]
+  );
+
+  const handleSetPrimaryFamilyContact = useCallback(
+    (id: string) => {
+      setSettings((prev) => {
+        const nextList = prev.familyContacts.map((c) => ({
+          ...c,
+          isPrimary: c.id === id,
+        }));
+        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
+        return {
+          ...prev,
+          familyContacts: nextList,
+          caregiverName: primary.name,
+          caregiverRelation: primary.relation,
+          caregiverPhone: primary.phone,
+        };
+      });
+      showToast({
+        title: 'Primary Family Contact Updated',
+        body: 'Escalation alerts and quick-call buttons now connect to this contact.',
+        tone: 'success',
+      });
+    },
+    [showToast]
+  );
+
+  const handleUpdateSettings = useCallback((partial: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next: AppSettings = { ...prev, ...partial };
+      if (
+        partial.caregiverName !== undefined ||
+        partial.caregiverRelation !== undefined ||
+        partial.caregiverPhone !== undefined
+      ) {
+        const hasPrimary = next.familyContacts.some((c) => c.isPrimary);
+        next.familyContacts = next.familyContacts.map((c, idx) =>
+          c.isPrimary || (!hasPrimary && idx === 0)
+            ? {
+                ...c,
+                name: next.caregiverName,
+                relation: next.caregiverRelation,
+                phone: next.caregiverPhone,
+                isPrimary: true,
+              }
+            : c
+        );
+      }
+      return next;
     });
-  }, [settings.elderlyName]);
+  }, []);
+
+  const handleOpenSupportCalls = useCallback(() => {
+    setSupportFocusSignal((n) => n + 1);
+    window.setTimeout(() => {
+      document
+        .getElementById('support-call-system')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }, []);
 
   // Voice Command Execution (works for real mic transcript AND 1-tap voice demo chips)
   const executeVoiceTranscript = useCallback(
@@ -576,7 +883,7 @@ export function App() {
         const reply = t.voiceResponses.call(settings.caregiverName);
         setLastVoiceReply(reply);
         speakWithSettings(reply);
-        handleCallFamily();
+        handleCallFamily('voice');
         return;
       }
 
@@ -750,7 +1057,8 @@ export function App() {
     setDoses(INITIAL_DOSES);
     setNotifications(INITIAL_NOTIFICATIONS);
     setHistory(INITIAL_HISTORY);
-    setSettings(INITIAL_SETTINGS);
+    setCallLogs(INITIAL_CALL_LOGS);
+    setSettings(normalizeSettings(INITIAL_SETTINGS));
     setLastVoiceTranscript('');
     setLastVoiceReply('');
     localStorage.removeItem(STORAGE_KEY);
@@ -781,6 +1089,7 @@ export function App() {
           }))
         }
         onResetDemo={handleResetDemo}
+        onOpenSupportCalls={handleOpenSupportCalls}
         hasActiveAlarm={Boolean(activeAlarmDoseId)}
       />
 
@@ -789,6 +1098,7 @@ export function App() {
           medicines={medicines}
           doses={doses}
           settings={settings}
+          callLogs={callLogs}
           isListening={isListening}
           lastVoiceTranscript={lastVoiceTranscript}
           lastVoiceReply={lastVoiceReply}
@@ -798,7 +1108,15 @@ export function App() {
           onSnoozeDose={snoozeDose}
           onTriggerAlarmForDose={triggerAlarmForDose}
           onSpeakText={(txt) => speakWithSettings(txt)}
-          onCallFamily={handleCallFamily}
+          onCallFamily={(skipDial) => handleCallFamily('elderly', skipDial)}
+          onUpdateElderlyContact={handleUpdateElderlyContact}
+          onAddFamilyContact={handleAddFamilyContact}
+          onUpdateFamilyContact={handleUpdateFamilyContact}
+          onDeleteFamilyContact={handleDeleteFamilyContact}
+          onSetPrimaryFamilyContact={handleSetPrimaryFamilyContact}
+          onInitiateRealCall={(target) =>
+            initiateRealSupportCall({ ...target, initiatedFrom: 'elderly' })
+          }
         />
       ) : (
         <CaregiverDashboard
@@ -806,7 +1124,9 @@ export function App() {
           doses={doses}
           notifications={notifications}
           history={history}
+          callLogs={callLogs}
           settings={settings}
+          supportFocusSignal={supportFocusSignal}
           onConfirmDoseByCaregiver={(id) => confirmDose(id, 'caregiver')}
           onMarkDoseMissed={markDoseMissed}
           onTriggerAlarmForDose={triggerAlarmForDose}
@@ -816,9 +1136,7 @@ export function App() {
           onMarkAllRead={() =>
             setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
           }
-          onUpdateSettings={(partial) =>
-            setSettings((prev) => ({ ...prev, ...partial }))
-          }
+          onUpdateSettings={handleUpdateSettings}
           onTestVoice={(lang) => {
             const t = TRANSLATIONS[lang];
             speakWithSettings(
@@ -832,6 +1150,14 @@ export function App() {
             );
           }}
           onCallElderly={handleCallElderly}
+          onUpdateElderlyContact={handleUpdateElderlyContact}
+          onAddFamilyContact={handleAddFamilyContact}
+          onUpdateFamilyContact={handleUpdateFamilyContact}
+          onDeleteFamilyContact={handleDeleteFamilyContact}
+          onSetPrimaryFamilyContact={handleSetPrimaryFamilyContact}
+          onInitiateRealCall={(target) =>
+            initiateRealSupportCall({ ...target, initiatedFrom: 'caregiver' })
+          }
         />
       )}
 
@@ -847,6 +1173,7 @@ export function App() {
           isListening={isListening}
           onConfirm={() => confirmDose(activeAlarmDose.id, 'elderly')}
           onSnooze={() => snoozeDose(activeAlarmDose.id)}
+          onCallFamily={(skipDial) => handleCallFamily('alarm', skipDial)}
           onReplayVoice={() => {
             const t = TRANSLATIONS[settings.language];
             speakWithSettings(
@@ -868,13 +1195,14 @@ export function App() {
         />
       )}
 
-      {/* Simulated Family Call Overlay */}
+      {/* Real-Time Support Phone Call Overlay */}
       {callTarget && (
         <CallFamilyModal
           targetName={callTarget.name}
           targetRelation={callTarget.relation}
           phoneNumber={callTarget.phone}
-          onEndCall={() => setCallTarget(null)}
+          targetRole={callTarget.role}
+          onEndCall={handleEndCall}
         />
       )}
 

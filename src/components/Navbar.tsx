@@ -3,6 +3,7 @@ import {
   Bell,
   BellRing,
   HeartPulse,
+  PhoneCall,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -21,6 +22,7 @@ interface NavbarProps {
   onTriggerDemoAlarm: () => void;
   onToggleFastGrace: () => void;
   onResetDemo: () => void;
+  onOpenSupportCalls: () => void;
   hasActiveAlarm: boolean;
 }
 
@@ -33,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTriggerDemoAlarm,
   onToggleFastGrace,
   onResetDemo,
+  onOpenSupportCalls,
   hasActiveAlarm,
 }) => {
   return (
@@ -118,6 +121,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenSupportCalls}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#15803D] px-3 py-1.5 font-bold text-white shadow-xs transition hover:bg-[#166534] cursor-pointer"
+            >
+              <PhoneCall className="h-3.5 w-3.5" />
+              <span>Support Calls &amp; Contacts</span>
+            </button>
+
             <button
               type="button"
               onClick={onTriggerDemoAlarm}

@@ -20,7 +20,9 @@ import {
 } from 'lucide-react';
 import {
   AppSettings,
+  CallLogEntry,
   DoseRecord,
+  FamilyContact,
   FamilyNotification,
   HistoryEntry,
   Language,
@@ -28,14 +30,18 @@ import {
 } from '../types';
 import { formatTime12h, SLOT_ORDER } from '../utils/time';
 import { getVoicesForLanguage } from '../utils/audio';
+import { buildTelHref } from '../utils/phone';
 import { MedicineRegistrationForm } from './MedicineRegistrationForm';
+import { SupportCallPanel } from './SupportCallPanel';
 
 interface CaregiverDashboardProps {
   medicines: Medicine[];
   doses: DoseRecord[];
   notifications: FamilyNotification[];
   history: HistoryEntry[];
+  callLogs: CallLogEntry[];
   settings: AppSettings;
+  supportFocusSignal: number;
   onConfirmDoseByCaregiver: (doseId: string) => void;
   onMarkDoseMissed: (doseId: string) => void;
   onTriggerAlarmForDose: (doseId: string) => void;
@@ -45,17 +51,36 @@ interface CaregiverDashboardProps {
   onMarkAllRead: () => void;
   onUpdateSettings: (partial: Partial<AppSettings>) => void;
   onTestVoice: (language: Language) => void;
-  onCallElderly: () => void;
+  onCallElderly: (skipDialTrigger?: boolean) => void;
+  onUpdateElderlyContact: (data: {
+    elderlyName: string;
+    elderlyPhone: string;
+    elderlyNotes: string;
+  }) => void;
+  onAddFamilyContact: (contact: Omit<FamilyContact, 'id'>) => void;
+  onUpdateFamilyContact: (id: string, updates: Partial<FamilyContact>) => void;
+  onDeleteFamilyContact: (id: string) => void;
+  onSetPrimaryFamilyContact: (id: string) => void;
+  onInitiateRealCall: (target: {
+    name: string;
+    relation: string;
+    phone: string;
+    role: 'elderly' | 'family';
+    channel: 'Phone Call' | 'SMS' | 'WhatsApp';
+    skipDialTrigger?: boolean;
+  }) => void;
 }
 
-type TabKey = 'overview' | 'stock' | 'register' | 'history';
+type TabKey = 'overview' | 'support' | 'stock' | 'register' | 'history';
 
 export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
   medicines,
   doses,
   notifications,
   history,
+  callLogs,
   settings,
+  supportFocusSignal,
   onConfirmDoseByCaregiver,
   onMarkDoseMissed,
   onTriggerAlarmForDose,
@@ -66,11 +91,23 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
   onUpdateSettings,
   onTestVoice,
   onCallElderly,
+  onUpdateElderlyContact,
+  onAddFamilyContact,
+  onUpdateFamilyContact,
+  onDeleteFamilyContact,
+  onSetPrimaryFamilyContact,
+  onInitiateRealCall,
 }) => {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(
     () => getVoicesForLanguage(settings.language)
   );
+
+  useEffect(() => {
+    if (supportFocusSignal > 0) {
+      setActiveTab('support');
+    }
+  }, [supportFocusSignal]);
 
   useEffect(() => {
     const sync = () => setAvailableVoices(getVoicesForLanguage(settings.language));
@@ -129,14 +166,25 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onCallElderly}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-extrabold text-[#084C52] shadow-sm transition hover:bg-[#F0FDF9] cursor-pointer"
-        >
-          <PhoneCall className="h-4 w-4" />
-          <span>Call {settings.elderlyName}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <a
+            href={buildTelHref(settings.elderlyPhone)}
+            onClick={() => onCallElderly(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#16A34A] px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#15803D]"
+          >
+            <PhoneCall className="h-4 w-4" />
+            <span>
+              Call {settings.elderlyName.split(' ')[0]} ({settings.elderlyPhone})
+            </span>
+          </a>
+          <button
+            type="button"
+            onClick={() => setActiveTab('support')}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-white/15 px-4 py-3 text-sm font-extrabold text-white ring-1 ring-white/25 transition hover:bg-white/25 cursor-pointer"
+          >
+            <span>Change Contacts</span>
+          </button>
+        </div>
       </section>
 
       {/* KPI Metrics Row */}
@@ -252,6 +300,12 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
             label: "Today's Doses & Family Alerts",
             icon: Bell,
             badge: unreadCount > 0 ? unreadCount : undefined,
+          },
+          {
+            key: 'support' as TabKey,
+            label: 'Support Calls & Contacts',
+            icon: PhoneCall,
+            badge: 1 + (settings.familyContacts?.length ?? 0),
           },
           {
             key: 'stock' as TabKey,
@@ -477,14 +531,14 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
 
                     {notif.type === 'unconfirmed_dose' && notif.doseId && (
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={onCallElderly}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC2626] px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#B91C1C] cursor-pointer"
+                        <a
+                          href={buildTelHref(settings.elderlyPhone)}
+                          onClick={() => onCallElderly(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC2626] px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#B91C1C]"
                         >
                           <PhoneCall className="h-3.5 w-3.5" />
                           <span>Call {settings.elderlyName.split(' ')[0]}</span>
-                        </button>
+                        </a>
                         <button
                           type="button"
                           onClick={() =>
@@ -502,7 +556,37 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Real-Time Support Call System right inside Overview */}
+          <div className="lg:col-span-12">
+            <SupportCallPanel
+              mode="caregiver"
+              settings={settings}
+              callLogs={callLogs}
+              onUpdateElderlyContact={onUpdateElderlyContact}
+              onAddFamilyContact={onAddFamilyContact}
+              onUpdateFamilyContact={onUpdateFamilyContact}
+              onDeleteFamilyContact={onDeleteFamilyContact}
+              onSetPrimaryFamilyContact={onSetPrimaryFamilyContact}
+              onInitiateRealCall={onInitiateRealCall}
+            />
+          </div>
         </div>
+      )}
+
+      {/* TAB: DEDICATED REAL-TIME SUPPORT CALLS & CONTACTS */}
+      {activeTab === 'support' && (
+        <SupportCallPanel
+          mode="caregiver"
+          settings={settings}
+          callLogs={callLogs}
+          onUpdateElderlyContact={onUpdateElderlyContact}
+          onAddFamilyContact={onAddFamilyContact}
+          onUpdateFamilyContact={onUpdateFamilyContact}
+          onDeleteFamilyContact={onDeleteFamilyContact}
+          onSetPrimaryFamilyContact={onSetPrimaryFamilyContact}
+          onInitiateRealCall={onInitiateRealCall}
+        />
       )}
 
       {/* TAB 2: FEATURE 3 MEDICINE STOCK & INVENTORY MANAGER */}
@@ -694,24 +778,40 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
             </div>
 
             <div className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-extrabold text-[#475569]">
-                  Elderly Person&rsquo;s Name
-                </label>
-                <input
-                  type="text"
-                  value={settings.elderlyName}
-                  onChange={(e) =>
-                    onUpdateSettings({ elderlyName: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-[#D8D2C6] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#1C252C]"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1.5 block text-xs font-extrabold text-[#475569]">
+                    Elderly Person&rsquo;s Name
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.elderlyName}
+                    onChange={(e) =>
+                      onUpdateSettings({ elderlyName: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-[#D8D2C6] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#1C252C]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-extrabold text-[#475569]">
+                    Elderly Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={settings.elderlyPhone}
+                    onChange={(e) =>
+                      onUpdateSettings({ elderlyPhone: e.target.value })
+                    }
+                    placeholder="+91 98480 54321"
+                    className="w-full rounded-xl border border-[#D8D2C6] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#1C252C]"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1.5 block text-xs font-extrabold text-[#475569]">
-                    Family Contact Name
+                    Primary Family Name
                   </label>
                   <input
                     type="text"
@@ -735,6 +835,21 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
                     className="w-full rounded-xl border border-[#D8D2C6] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#1C252C]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold text-[#475569]">
+                  Primary Family Phone Number
+                </label>
+                <input
+                  type="tel"
+                  value={settings.caregiverPhone}
+                  onChange={(e) =>
+                    onUpdateSettings({ caregiverPhone: e.target.value })
+                  }
+                  placeholder="+91 98480 12345"
+                  className="w-full rounded-xl border border-[#D8D2C6] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#1C252C]"
+                />
               </div>
 
               <div>
@@ -902,7 +1017,37 @@ export const CaregiverDashboard: React.FC<CaregiverDashboardProps> = ({
               </label>
             </div>
           </div>
+
+          {/* Real-Time Support Call System right inside Overview */}
+          <div className="lg:col-span-12">
+            <SupportCallPanel
+              mode="caregiver"
+              settings={settings}
+              callLogs={callLogs}
+              onUpdateElderlyContact={onUpdateElderlyContact}
+              onAddFamilyContact={onAddFamilyContact}
+              onUpdateFamilyContact={onUpdateFamilyContact}
+              onDeleteFamilyContact={onDeleteFamilyContact}
+              onSetPrimaryFamilyContact={onSetPrimaryFamilyContact}
+              onInitiateRealCall={onInitiateRealCall}
+            />
+          </div>
         </div>
+      )}
+
+      {/* TAB: DEDICATED REAL-TIME SUPPORT CALLS & CONTACTS */}
+      {activeTab === 'support' && (
+        <SupportCallPanel
+          mode="caregiver"
+          settings={settings}
+          callLogs={callLogs}
+          onUpdateElderlyContact={onUpdateElderlyContact}
+          onAddFamilyContact={onAddFamilyContact}
+          onUpdateFamilyContact={onUpdateFamilyContact}
+          onDeleteFamilyContact={onDeleteFamilyContact}
+          onSetPrimaryFamilyContact={onSetPrimaryFamilyContact}
+          onInitiateRealCall={onInitiateRealCall}
+        />
       )}
     </main>
   );

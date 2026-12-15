@@ -15,18 +15,23 @@ import {
 } from 'lucide-react';
 import {
   AppSettings,
+  CallLogEntry,
   DoseRecord,
+  FamilyContact,
   Medicine,
   TimeSlot,
 } from '../types';
 import { TRANSLATIONS } from '../data/translations';
 import { formatTime12h, getCurrentTimeSlot, SLOT_ORDER } from '../utils/time';
+import { buildTelHref } from '../utils/phone';
 import { PillVisualCount } from './PillVisualCount';
+import { SupportCallPanel } from './SupportCallPanel';
 
 interface ElderlyViewProps {
   medicines: Medicine[];
   doses: DoseRecord[];
   settings: AppSettings;
+  callLogs: CallLogEntry[];
   isListening: boolean;
   lastVoiceTranscript: string;
   lastVoiceReply: string;
@@ -36,7 +41,24 @@ interface ElderlyViewProps {
   onSnoozeDose: (doseId: string) => void;
   onTriggerAlarmForDose: (doseId: string) => void;
   onSpeakText: (text: string) => void;
-  onCallFamily: () => void;
+  onCallFamily: (skipDialTrigger?: boolean) => void;
+  onUpdateElderlyContact: (data: {
+    elderlyName: string;
+    elderlyPhone: string;
+    elderlyNotes: string;
+  }) => void;
+  onAddFamilyContact: (contact: Omit<FamilyContact, 'id'>) => void;
+  onUpdateFamilyContact: (id: string, updates: Partial<FamilyContact>) => void;
+  onDeleteFamilyContact: (id: string) => void;
+  onSetPrimaryFamilyContact: (id: string) => void;
+  onInitiateRealCall: (target: {
+    name: string;
+    relation: string;
+    phone: string;
+    role: 'elderly' | 'family';
+    channel: 'Phone Call' | 'SMS' | 'WhatsApp';
+    skipDialTrigger?: boolean;
+  }) => void;
 }
 
 const SlotIcon: React.FC<{ slot: TimeSlot; className?: string }> = ({
@@ -76,6 +98,7 @@ export const ElderlyView: React.FC<ElderlyViewProps> = ({
   medicines,
   doses,
   settings,
+  callLogs,
   isListening,
   lastVoiceTranscript,
   lastVoiceReply,
@@ -86,6 +109,12 @@ export const ElderlyView: React.FC<ElderlyViewProps> = ({
   onTriggerAlarmForDose,
   onSpeakText,
   onCallFamily,
+  onUpdateElderlyContact,
+  onAddFamilyContact,
+  onUpdateFamilyContact,
+  onDeleteFamilyContact,
+  onSetPrimaryFamilyContact,
+  onInitiateRealCall,
 }) => {
   const t = TRANSLATIONS[settings.language];
   const currentSlot = getCurrentTimeSlot();
@@ -177,10 +206,10 @@ export const ElderlyView: React.FC<ElderlyViewProps> = ({
               <span>{t.hearSchedule}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onCallFamily}
-              className="flex items-center gap-2.5 rounded-2xl border-2 border-[#0D7377]/30 bg-[#E6F4F3] px-5 py-4 text-base font-extrabold text-[#084C52] transition hover:bg-[#D5ECEA] active:scale-[0.98] cursor-pointer"
+            <a
+              href={buildTelHref(settings.caregiverPhone)}
+              onClick={() => onCallFamily(true)}
+              className="flex items-center gap-2.5 rounded-2xl border-2 border-[#15803D]/35 bg-[#F0FDF4] px-5 py-4 text-base font-extrabold text-[#166534] transition hover:bg-[#DCFCE7] active:scale-[0.98] cursor-pointer"
             >
               <PhoneCall className="h-6 w-6" />
               <span>
@@ -188,7 +217,7 @@ export const ElderlyView: React.FC<ElderlyViewProps> = ({
                   `${settings.caregiverName.split(' ')[0]} (${settings.caregiverRelation})`
                 )}
               </span>
-            </button>
+            </a>
           </div>
         </div>
       </section>
@@ -324,6 +353,19 @@ export const ElderlyView: React.FC<ElderlyViewProps> = ({
           </p>
         </section>
       )}
+
+      {/* Real-Time Support Call System (Elderly Person Contact & Family Contacts Columns) */}
+      <SupportCallPanel
+        mode="elderly"
+        settings={settings}
+        callLogs={callLogs}
+        onUpdateElderlyContact={onUpdateElderlyContact}
+        onAddFamilyContact={onAddFamilyContact}
+        onUpdateFamilyContact={onUpdateFamilyContact}
+        onDeleteFamilyContact={onDeleteFamilyContact}
+        onSetPrimaryFamilyContact={onSetPrimaryFamilyContact}
+        onInitiateRealCall={onInitiateRealCall}
+      />
 
       {/* Feature 5: Voice-Based Interaction Dock */}
       <section className="rounded-3xl border border-[#D8E5E4] bg-gradient-to-br from-[#F2FAF9] to-white p-6 shadow-sm sm:p-8">

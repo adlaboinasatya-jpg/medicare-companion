@@ -6,6 +6,7 @@ import {
   FastForward,
   Mic,
   Moon,
+  PhoneCall,
   ShieldAlert,
   Sun,
   Sunrise,
@@ -15,6 +16,7 @@ import {
 import { AppSettings, DoseRecord, Medicine } from '../types';
 import { TRANSLATIONS } from '../data/translations';
 import { formatCountdown, formatTime12h } from '../utils/time';
+import { buildTelHref } from '../utils/phone';
 import { PillVisualCount } from './PillVisualCount';
 
 interface SmartAlarmModalProps {
@@ -27,6 +29,7 @@ interface SmartAlarmModalProps {
   isListening: boolean;
   onConfirm: () => void;
   onSnooze: () => void;
+  onCallFamily: (skipDialTrigger?: boolean) => void;
   onReplayVoice: () => void;
   onStartVoice: () => void;
   onFastForwardGrace: () => void;
@@ -43,6 +46,7 @@ export const SmartAlarmModal: React.FC<SmartAlarmModalProps> = ({
   isListening,
   onConfirm,
   onSnooze,
+  onCallFamily,
   onReplayVoice,
   onStartVoice,
   onFastForwardGrace,
@@ -209,16 +213,28 @@ export const SmartAlarmModal: React.FC<SmartAlarmModalProps> = ({
               </p>
             </div>
 
-            {!graceExpired && secondsRemaining > 3 && (
-              <button
-                type="button"
-                onClick={onFastForwardGrace}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#D97706]/35 bg-white px-3 py-1 text-xs font-extrabold text-[#92400E] transition hover:bg-[#FEF3C7] cursor-pointer"
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={buildTelHref(settings.caregiverPhone)}
+                onClick={() => onCallFamily(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D7377] px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#084C52]"
               >
-                <FastForward className="h-3.5 w-3.5" />
-                <span>Fast-Forward to 3s</span>
-              </button>
-            )}
+                <PhoneCall className="h-3.5 w-3.5" />
+                <span>
+                  Call {settings.caregiverName.split(' ')[0]} ({settings.caregiverPhone})
+                </span>
+              </a>
+              {!graceExpired && secondsRemaining > 3 && (
+                <button
+                  type="button"
+                  onClick={onFastForwardGrace}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#D97706]/35 bg-white px-3 py-1 text-xs font-extrabold text-[#92400E] transition hover:bg-[#FEF3C7] cursor-pointer"
+                >
+                  <FastForward className="h-3.5 w-3.5" />
+                  <span>Fast-Forward to 3s</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-black/10">

@@ -43,6 +43,13 @@ export interface TranslationPack {
   replayVoice: string;
   allDoneTitle: string;
   allDoneSub: string;
+  supportCallTitle: string;
+  supportCallSubtitle: string;
+  elderlyContactCol: string;
+  familyContactCol: string;
+  callNow: string;
+  editContact: string;
+  addFamilyContact: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationPack> = {
@@ -97,6 +104,13 @@ export const TRANSLATIONS: Record<Language, TranslationPack> = {
     replayVoice: 'Hear Voice Again',
     allDoneTitle: 'All Medicines Taken for Now!',
     allDoneSub: 'Wonderful! Your family can see you are safe and on track.',
+    supportCallTitle: 'Real-Time Support Call System',
+    supportCallSubtitle: 'One-tap real phone calls connecting elderly care & family contacts directly',
+    elderlyContactCol: 'Elderly Person Contact',
+    familyContactCol: 'Family Contacts',
+    callNow: 'Call Now',
+    editContact: 'Change Contact',
+    addFamilyContact: 'Add Family Contact',
   },
   te: {
     appName: 'మెడికేర్ కంపానియన్',
@@ -151,6 +165,13 @@ export const TRANSLATIONS: Record<Language, TranslationPack> = {
     replayVoice: 'మళ్ళీ వినండి',
     allDoneTitle: 'అన్ని మందులు సమయానికి వేసుకున్నారు!',
     allDoneSub: 'చాలా బాగుంది! మీరు ఆరోగ్యంగా ఉన్నారని మీ కుటుంబానికి తెలిసింది.',
+    supportCallTitle: 'రియల్-టైమ్ సపోర్ట్ కాల్ సిస్టమ్',
+    supportCallSubtitle: 'పెద్దవారు మరియు కుటుంబ సభ్యులకు నేరుగా ఫోన్ కాల్ చేయండి',
+    elderlyContactCol: 'పెద్దవారి కాంటాక్ట్',
+    familyContactCol: 'కుటుంబ కాంటాక్ట్‌లు',
+    callNow: 'ఇప్పుడు కాల్ చేయండి',
+    editContact: 'కాంటాక్ట్ మార్చండి',
+    addFamilyContact: 'కొత్త కుటుంబ కాంటాక్ట్',
   },
   hi: {
     appName: 'मेडीकेयर कम्पेनियन',
@@ -202,6 +223,13 @@ export const TRANSLATIONS: Record<Language, TranslationPack> = {
     replayVoice: 'दोबारा सुनें',
     allDoneTitle: 'अभी की सभी दवाइयाँ हो गईं!',
     allDoneSub: 'बहुत बढ़िया! आपका परिवार देख सकता है कि आप सुरक्षित हैं।',
+    supportCallTitle: 'रियल-टाइम सपोर्ट कॉल सिस्टम',
+    supportCallSubtitle: 'बुजुर्ग और परिवार के सदस्यों को सीधे असली फ़ोन कॉल से जोड़ें',
+    elderlyContactCol: 'बुजुर्ग का संपर्क (Elderly Contact)',
+    familyContactCol: 'परिवार के संपर्क (Family Contacts)',
+    callNow: 'अभी कॉल करें',
+    editContact: 'संपर्क बदलें',
+    addFamilyContact: 'परिवार संपर्क जोड़ें',
   },
 };
 

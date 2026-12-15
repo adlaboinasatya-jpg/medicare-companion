@@ -1,6 +1,8 @@
 import {
   AppSettings,
+  CallLogEntry,
   DoseRecord,
+  FamilyContact,
   FamilyNotification,
   HistoryEntry,
   Medicine,
@@ -35,12 +37,34 @@ export const PRESET_MEDICINE_PHOTOS = [
   },
 ];
 
+export const INITIAL_FAMILY_CONTACTS: FamilyContact[] = [
+  {
+    id: 'fam-primary',
+    name: 'Ravi Kumar',
+    relation: 'Son',
+    phone: '+91 98480 12345',
+    isPrimary: true,
+    notes: 'Primary Caregiver • Available 24/7',
+  },
+  {
+    id: 'fam-secondary',
+    name: 'Priya Sharma',
+    relation: 'Daughter',
+    phone: '+91 98480 67890',
+    isPrimary: false,
+    notes: 'Backup Family Support',
+  },
+];
+
 export const INITIAL_SETTINGS: AppSettings = {
   language: 'en',
   elderlyName: 'Lakshmi Devi',
+  elderlyPhone: '+91 98480 54321',
+  elderlyNotes: 'Home Mobile • Primary Care Recipient',
   caregiverName: 'Ravi Kumar',
   caregiverRelation: 'Son',
   caregiverPhone: '+91 98480 12345',
+  familyContacts: INITIAL_FAMILY_CONTACTS,
   gracePeriodMinutes: 5,
   demoFastGraceMode: true, // 15-second demo timer for instant Ideathon showcase (toggleable to real 5 min)
   voiceAutoSpeak: true,
@@ -49,6 +73,20 @@ export const INITIAL_SETTINGS: AppSettings = {
   preferredVoiceURI: {},
   consentGranted: true,
 };
+
+export const INITIAL_CALL_LOGS: CallLogEntry[] = [
+  {
+    id: 'call-init-1',
+    timestamp: 'Today, 08:05 AM',
+    targetName: 'Lakshmi Devi',
+    targetRelation: 'Elderly Person',
+    targetPhone: '+91 98480 54321',
+    targetRole: 'elderly',
+    channel: 'Phone Call',
+    initiatedFrom: 'caregiver',
+    durationSeconds: 74,
+  },
+];
 
 export const INITIAL_MEDICINES: Medicine[] = [
   {
