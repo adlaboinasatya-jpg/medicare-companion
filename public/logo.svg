@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#084C52"/>
+      <stop offset="55%" stop-color="#0D7377"/>
+      <stop offset="100%" stop-color="#14919B"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="160" y1="120" x2="380" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E6FFFA"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="190" fill="#FFFFFF" fill-opacity="0.08"/>
+  <!-- Caring Heart -->
+  <path d="M256 392C256 392 118 308 118 206C118 156 156 120 202 120C229 120 247 134 256 151C265 134 283 120 310 120C356 120 394 156 394 206C394 308 256 392 256 392Z" fill="url(#accent)"/>
+  <!-- Clean Medical Cross inside Heart -->
+  <rect x="234" y="184" width="44" height="118" rx="12" fill="#0D7377"/>
+  <rect x="197" y="221" width="118" height="44" rx="12" fill="#0D7377"/>
+  <!-- Emerald Care Dot / Pulse -->
+  <circle cx="378" cy="134" r="34" fill="#16A34A" stroke="#FFFFFF" stroke-width="10"/>
+  <path d="M364 134L374 144L393 124" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

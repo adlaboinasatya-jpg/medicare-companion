@@ -1,1244 +1,888 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import {
-  AppSettings,
-  CallLogEntry,
-  DoseRecord,
+  Bell,
+  CalendarClock,
+  CheckCircle2,
+  Download,
+  PhoneCall,
+  PlusCircle,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
+import {
+  ActiveAlarm,
+  DoseLog,
   FamilyContact,
-  FamilyNotification,
-  HistoryEntry,
   Language,
   Medicine,
+  MissedMedicineAlert,
+  PatientProfile,
+  VoiceSettings,
 } from './types';
 import {
-  INITIAL_CALL_LOGS,
-  INITIAL_DOSES,
-  INITIAL_FAMILY_CONTACTS,
-  INITIAL_HISTORY,
-  INITIAL_MEDICINES,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_SETTINGS,
-} from './data/initialData';
-import { TRANSLATIONS } from './data/translations';
+  buildAlarmVoiceMessage,
+  buildTakenVoiceMessage,
+  formatDoseLabel,
+  LANGUAGE_META,
+  UI_STRINGS,
+} from './data/translations';
 import {
-  isSpeechRecognitionSupported,
-  parseVoiceCommand,
   playAlertPing,
   playSuccessChime,
   speakText,
   startRepeatingChime,
-  startVoiceRecognition,
   stopRepeatingChime,
   stopSpeaking,
 } from './utils/audio';
-import { formatTime12h, getCurrentFormattedTime } from './utils/time';
-import { triggerRealPhoneCall } from './utils/phone';
-import { Navbar } from './components/Navbar';
-import { ElderlyView } from './components/ElderlyView';
-import { CaregiverDashboard } from './components/CaregiverDashboard';
-import { SmartAlarmModal } from './components/SmartAlarmModal';
-import { CallFamilyModal } from './components/CallFamilyModal';
+import { buildMissedMedicineMessage } from './utils/phone';
+import {
+  DEFAULT_VOICE_SETTINGS,
+  sanitizeText,
+  validatePersistedState,
+} from './utils/security';
+import {
+  formatCurrentTimeShort,
+  formatTime12h,
+  getCurrentHHMM,
+  getTodayDateKey,
+  makeDoseLogKey,
+} from './utils/time';
+import { AppLogo } from './components/AppLogo';
+import { SetupScreen } from './components/SetupScreen';
+import { ScheduleView } from './components/ScheduleView';
+import { MedicineRegistry } from './components/MedicineRegistry';
+import { ContactsPanel } from './components/ContactsPanel';
+import { AlertsAndVoicePanel } from './components/AlertsAndVoicePanel';
+import { MedicineAlarmModal } from './components/MedicineAlarmModal';
 
-const STORAGE_KEY = 'medicare-companion-state-v2';
+const STORAGE_KEY = 'medicare-companion-app-v3';
+const FIVE_MINUTES_SECONDS = 5 * 60; // Exact 5 minutes (300 seconds)
 
-interface PersistedState {
+type AppTab = 'schedule' | 'register' | 'contacts' | 'alerts';
+
+interface PersistedAppState {
+  profile: PatientProfile | null;
   medicines: Medicine[];
-  doses: DoseRecord[];
-  notifications: FamilyNotification[];
-  history: HistoryEntry[];
-  callLogs: CallLogEntry[];
-  settings: AppSettings;
+  doseLogs: Record<string, DoseLog>;
+  missedAlerts: MissedMedicineAlert[];
+  voiceSettings: VoiceSettings;
 }
 
-function normalizeSettings(raw?: Partial<AppSettings>): AppSettings {
-  const merged: AppSettings = { ...INITIAL_SETTINGS, ...(raw ?? {}) };
-  let contacts: FamilyContact[] =
-    Array.isArray(merged.familyContacts) && merged.familyContacts.length > 0
-      ? merged.familyContacts
-      : INITIAL_FAMILY_CONTACTS.map((c) =>
-          c.isPrimary
-            ? {
-                ...c,
-                name: merged.caregiverName || c.name,
-                relation: merged.caregiverRelation || c.relation,
-                phone: merged.caregiverPhone || c.phone,
-              }
-            : c
-        );
-
-  if (!contacts.some((c) => c.isPrimary)) {
-    contacts = contacts.map((c, idx) => ({ ...c, isPrimary: idx === 0 }));
-  }
-  const primary = contacts.find((c) => c.isPrimary) ?? contacts[0];
-  return {
-    ...merged,
-    elderlyPhone: merged.elderlyPhone || INITIAL_SETTINGS.elderlyPhone,
-    elderlyNotes: merged.elderlyNotes || INITIAL_SETTINGS.elderlyNotes,
-    caregiverName: primary.name,
-    caregiverRelation: primary.relation,
-    caregiverPhone: primary.phone,
-    familyContacts: contacts,
-  };
-}
-
-function loadState(): PersistedState {
+function loadAppState(): PersistedAppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return {
-        medicines: INITIAL_MEDICINES,
-        doses: INITIAL_DOSES,
-        notifications: INITIAL_NOTIFICATIONS,
-        history: INITIAL_HISTORY,
-        callLogs: INITIAL_CALL_LOGS,
-        settings: normalizeSettings(INITIAL_SETTINGS),
+        profile: null,
+        medicines: [],
+        doseLogs: {},
+        missedAlerts: [],
+        voiceSettings: DEFAULT_VOICE_SETTINGS,
       };
     }
-    const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    return {
-      medicines: parsed.medicines ?? INITIAL_MEDICINES,
-      doses: parsed.doses ?? INITIAL_DOSES,
-      notifications: parsed.notifications ?? INITIAL_NOTIFICATIONS,
-      history: parsed.history ?? INITIAL_HISTORY,
-      callLogs: parsed.callLogs ?? INITIAL_CALL_LOGS,
-      settings: normalizeSettings(parsed.settings),
-    };
+    return validatePersistedState(JSON.parse(raw));
   } catch {
     return {
-      medicines: INITIAL_MEDICINES,
-      doses: INITIAL_DOSES,
-      notifications: INITIAL_NOTIFICATIONS,
-      history: INITIAL_HISTORY,
-      callLogs: INITIAL_CALL_LOGS,
-      settings: normalizeSettings(INITIAL_SETTINGS),
+      profile: null,
+      medicines: [],
+      doseLogs: {},
+      missedAlerts: [],
+      voiceSettings: DEFAULT_VOICE_SETTINGS,
     };
   }
 }
 
-interface ToastState {
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+interface ToastMessage {
   id: string;
   title: string;
   body: string;
-  tone: 'success' | 'alert' | 'info';
-  actionLabel?: string;
-  onAction?: () => void;
+  tone: 'success' | 'warning' | 'alert';
 }
 
 export function App() {
-  const initial = useMemo(() => loadState(), []);
+  const initial = useMemo(() => loadAppState(), []);
 
-  const [mode, setMode] = useState<'elderly' | 'caregiver'>('elderly');
-  const [supportFocusSignal, setSupportFocusSignal] = useState<number>(0);
+  const [profile, setProfile] = useState<PatientProfile | null>(initial.profile);
   const [medicines, setMedicines] = useState<Medicine[]>(initial.medicines);
-  const [doses, setDoses] = useState<DoseRecord[]>(initial.doses);
-  const [notifications, setNotifications] = useState<FamilyNotification[]>(
-    initial.notifications
+  const [doseLogs, setDoseLogs] = useState<Record<string, DoseLog>>(initial.doseLogs);
+  const [missedAlerts, setMissedAlerts] = useState<MissedMedicineAlert[]>(
+    initial.missedAlerts
   );
-  const [history, setHistory] = useState<HistoryEntry[]>(initial.history);
-  const [callLogs, setCallLogs] = useState<CallLogEntry[]>(initial.callLogs);
-  const [settings, setSettings] = useState<AppSettings>(initial.settings);
-
-  // Active Smart Alarm state
-  const [activeAlarmDoseId, setActiveAlarmDoseId] = useState<string | null>(
-    null
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(
+    initial.voiceSettings
   );
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(0);
-  const [totalGraceSeconds, setTotalGraceSeconds] = useState<number>(15);
-  const [graceExpired, setGraceExpired] = useState<boolean>(false);
-  const alertFiredRef = useRef<boolean>(false);
 
-  // Voice Interaction state
-  const [isListening, setIsListening] = useState(false);
-  const [lastVoiceTranscript, setLastVoiceTranscript] = useState('');
-  const [lastVoiceReply, setLastVoiceReply] = useState('');
-  const stopRecRef = useRef<(() => void) | null>(null);
+  const [activeTab, setActiveTab] = useState<AppTab>('schedule');
+  const [now, setNow] = useState<Date>(() => new Date());
 
-  // Active Real-Time Support Call Modal state
-  const [callTarget, setCallTarget] = useState<{
-    logId: string;
-    name: string;
-    relation: string;
-    phone: string;
-    role: 'elderly' | 'family';
-  } | null>(null);
+  // Active full-screen medicine alarm state
+  const [activeAlarm, setActiveAlarm] = useState<ActiveAlarm | null>(null);
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(FIVE_MINUTES_SECONDS);
+  const [expiredAlertId, setExpiredAlertId] = useState<string | null>(null);
+  const triggeredAutoKeysRef = useRef<Set<string>>(new Set());
+  const escalationFiredRef = useRef<boolean>(false);
 
-  // Floating Toast state
-  const [toast, setToast] = useState<ToastState | null>(null);
+  // PWA Install App prompt
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
 
-  // Persist to localStorage
+  // Floating toast
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const showToast = useCallback(
+    (title: string, body: string, tone: ToastMessage['tone'] = 'success') => {
+      setToast({ id: String(Date.now()), title, body, tone });
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 5500);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Capture PWA beforeinstallprompt so user can install on mobile/tablet/laptop
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  // Persist app state cleanly in localStorage
   useEffect(() => {
     try {
-      const payload: PersistedState = {
+      const payload: PersistedAppState = {
+        profile,
         medicines,
-        doses,
-        notifications,
-        history,
-        callLogs,
-        settings,
+        doseLogs,
+        missedAlerts,
+        voiceSettings,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
-  }, [medicines, doses, notifications, history, callLogs, settings]);
+  }, [profile, medicines, doseLogs, missedAlerts, voiceSettings]);
 
-  const showToast = useCallback((next: Omit<ToastState, 'id'>) => {
-    const id = `toast-${Date.now()}`;
-    setToast({ ...next, id });
-  }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 6500);
-    return () => window.clearTimeout(t);
-  }, [toast]);
-
-  const activeAlarmDose = useMemo(
-    () => doses.find((d) => d.id === activeAlarmDoseId) ?? null,
-    [doses, activeAlarmDoseId]
-  );
-
-  const activeAlarmMed = useMemo(
-    () =>
-      activeAlarmDose
-        ? medicines.find((m) => m.id === activeAlarmDose.medicineId) ?? null
-        : null,
-    [medicines, activeAlarmDose]
-  );
+  const primaryFamily: FamilyContact = useMemo(() => {
+    if (!profile || profile.familyContacts.length === 0) {
+      return { id: 'default', name: 'Family', relation: 'Family', phone: '' };
+    }
+    return (
+      profile.familyContacts.find((c) => c.isPrimary) ?? profile.familyContacts[0]
+    );
+  }, [profile]);
 
   const speakWithSettings = useCallback(
     (text: string, langOverride?: Language) => {
-      const lang = langOverride ?? settings.language;
+      const lang = langOverride ?? voiceSettings.language;
       speakText(text, lang, {
-        rate: settings.voiceRate,
-        pitch: settings.voicePitch,
-        voiceURI: settings.preferredVoiceURI?.[lang],
+        rate: voiceSettings.rate,
+        pitch: voiceSettings.pitch,
+        voiceURI: voiceSettings.preferredVoiceURI[lang],
       });
     },
-    [settings.language, settings.voiceRate, settings.voicePitch, settings.preferredVoiceURI]
+    [voiceSettings]
   );
 
-  // Trigger alarm for a specific dose
-  const triggerAlarmForDose = useCallback(
-    (doseId: string) => {
-      const targetDose = doses.find((d) => d.id === doseId);
-      if (!targetDose) return;
-      const med = medicines.find((m) => m.id === targetDose.medicineId);
-      if (!med) return;
+  // Launch full-screen medicine alarm popup + clear multilingual voice
+  const launchAlarm = useCallback(
+    (medicineId: string, scheduledTime: string, isManualTest = false) => {
+      const med = medicines.find((m) => m.id === medicineId);
+      if (!med || !profile) return;
 
-      const graceSecs = settings.demoFastGraceMode
-        ? 15
-        : settings.gracePeriodMinutes * 60;
+      const todayKey = getTodayDateKey();
+      const doseLogKey = makeDoseLogKey(todayKey, med.id, scheduledTime);
 
-      alertFiredRef.current = false;
-      setGraceExpired(false);
-      setTotalGraceSeconds(graceSecs);
-      setSecondsRemaining(graceSecs);
-      setActiveAlarmDoseId(doseId);
+      escalationFiredRef.current = false;
+      setExpiredAlertId(null);
+      setSecondsRemaining(FIVE_MINUTES_SECONDS);
+      setActiveAlarm({
+        doseLogKey,
+        medicineId: med.id,
+        scheduledTime,
+        startedAtMs: Date.now(),
+        totalSeconds: FIVE_MINUTES_SECONDS,
+      });
 
-      setDoses((prev) =>
-        prev.map((d) => (d.id === doseId ? { ...d, status: 'ringing' } : d))
-      );
+      if (!isManualTest) {
+        triggeredAutoKeysRef.current.add(doseLogKey);
+      }
 
       startRepeatingChime();
 
-      if (settings.voiceAutoSpeak) {
-        const t = TRANSLATIONS[settings.language];
-        const spoken = t.alarmSpoken(
-          t.slotLabels[targetDose.slot],
-          med.doseQuantity,
-          med.doseUnit,
-          med.instruction[settings.language]
-        );
-        window.setTimeout(() => speakWithSettings(spoken), 450);
+      if (voiceSettings.autoSpeak) {
+        const spoken = buildAlarmVoiceMessage({
+          language: voiceSettings.language,
+          patientName: profile.patientName,
+          medicineName: med.name,
+          kind: med.kind,
+          doseAmount: med.doseAmount,
+          mealTiming: med.mealTiming,
+        });
+        window.setTimeout(() => speakWithSettings(spoken), 400);
       }
     },
-    [doses, medicines, settings, speakWithSettings]
+    [medicines, profile, speakWithSettings, voiceSettings]
   );
 
-  // Trigger next available pending dose for instant Ideathon Demo button
-  const handleTriggerDemoAlarm = useCallback(() => {
-    const candidate =
-      doses.find(
-        (d) =>
-          d.status === 'upcoming' ||
-          d.status === 'snoozed' ||
-          d.status === 'unconfirmed'
-      ) || doses[0];
-
-    if (!candidate) return;
-    // If all doses were already taken, temporarily re-open the first dose for demo
-    if (candidate.status === 'taken') {
-      setDoses((prev) =>
-        prev.map((d) =>
-          d.id === candidate.id ? { ...d, status: 'upcoming' } : d
-        )
-      );
-    }
-    triggerAlarmForDose(candidate.id);
-  }, [doses, triggerAlarmForDose]);
-
-  // Grace period countdown effect while alarm is active
+  // REAL-TIME CLOCK TICK (every second) + AUTO-POPUP WHEN MEDICINE TIME ARRIVES
   useEffect(() => {
-    if (!activeAlarmDoseId) {
+    const timer = window.setInterval(() => {
+      const current = new Date();
+      setNow(current);
+
+      if (!profile || activeAlarm) return;
+      const todayKey = getTodayDateKey(current);
+      const currentHHMM = getCurrentHHMM(current);
+
+      for (const med of medicines) {
+        for (const time of med.times) {
+          if (time === currentHHMM) {
+            const key = makeDoseLogKey(todayKey, med.id, time);
+            const alreadyLogged = Boolean(doseLogs[key]);
+            const alreadyPopped = triggeredAutoKeysRef.current.has(key);
+            if (!alreadyLogged && !alreadyPopped) {
+              launchAlarm(med.id, time, false);
+              return;
+            }
+          }
+        }
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [activeAlarm, doseLogs, launchAlarm, medicines, profile]);
+
+  // 5-MINUTE COUNTDOWN WHILE ALARM IS OPEN
+  useEffect(() => {
+    if (!activeAlarm) {
       stopRepeatingChime();
       return;
     }
 
-    const timer = window.setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          return 0;
-        }
-        return prev - 1;
-      });
+    const countdown = window.setInterval(() => {
+      setSecondsRemaining((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
 
-    return () => window.clearInterval(timer);
-  }, [activeAlarmDoseId]);
+    return () => window.clearInterval(countdown);
+  }, [activeAlarm]);
 
-  // Fire Family Notification when grace timer reaches 0
+  const activeAlarmMed = useMemo(
+    () =>
+      activeAlarm
+        ? medicines.find((m) => m.id === activeAlarm.medicineId) ?? null
+        : null,
+    [activeAlarm, medicines]
+  );
+
+  // TRIGGER 5-MINUTE MISSED MEDICINE ALERT (SMS & WHATSAPP MESSAGE TO FAMILY)
   useEffect(() => {
     if (
-      !activeAlarmDoseId ||
+      !activeAlarm ||
+      !activeAlarmMed ||
+      !profile ||
       secondsRemaining > 0 ||
-      alertFiredRef.current ||
-      !activeAlarmDose ||
-      !activeAlarmMed
+      escalationFiredRef.current
     ) {
       return;
     }
 
-    alertFiredRef.current = true;
-    setGraceExpired(true);
+    escalationFiredRef.current = true;
     playAlertPing();
 
-    const nowTime = getCurrentFormattedTime();
-    const graceLabel = settings.demoFastGraceMode
-      ? `${settings.gracePeriodMinutes}-minute (demo 15s)`
-      : `${settings.gracePeriodMinutes}-minute`;
-
-    setDoses((prev) =>
-      prev.map((d) =>
-        d.id === activeAlarmDoseId
-          ? { ...d, status: 'unconfirmed', alertSentAt: nowTime }
-          : d
-      )
+    const nowShort = formatCurrentTimeShort();
+    const doseLabel = formatDoseLabel(
+      activeAlarmMed.kind,
+      activeAlarmMed.doseAmount,
+      'en'
     );
+    const alertMsg = buildMissedMedicineMessage({
+      patientName: profile.patientName,
+      medicineName: activeAlarmMed.name,
+      doseLabel,
+      scheduledTime12h: formatTime12h(activeAlarm.scheduledTime),
+    });
 
-    const newNotif: FamilyNotification = {
-      id: `notif-${Date.now()}`,
-      type: 'unconfirmed_dose',
-      title: `Unconfirmed Dose Alert: ${activeAlarmMed.name}`,
-      message: `${settings.elderlyName} has not confirmed the ${activeAlarmDose.slot} dose (${formatTime12h(
-        activeAlarmDose.scheduledTime
-      )}) within the ${graceLabel} grace period. Please check in by phone — the phone may be offline or the dose may have been taken without logging.`,
-      timestamp: nowTime,
-      read: false,
-      doseId: activeAlarmDose.id,
+    const newAlert: MissedMedicineAlert = {
+      id: `alert-${Date.now()}`,
+      doseLogKey: activeAlarm.doseLogKey,
       medicineId: activeAlarmMed.id,
-      severity: 'critical',
-      channel: 'Push & SMS',
+      medicineName: activeAlarmMed.name,
+      medicineKind: activeAlarmMed.kind,
+      doseLabel,
+      scheduledTime: activeAlarm.scheduledTime,
+      triggeredAt: nowShort,
+      message: alertMsg,
+      smsOpened: false,
+      whatsappOpened: false,
+      resolved: false,
     };
 
-    setNotifications((prev) => [newNotif, ...prev]);
-
-    setHistory((prev) => [
-      {
-        id: `hist-${Date.now()}`,
-        timestamp: `Today, ${nowTime}`,
-        medicineName: activeAlarmMed.name,
-        action: `Grace Period Expired → Family Alert Sent to ${settings.caregiverName}`,
-        actor: 'MediCare Auto-Escalation',
-        type: 'alert',
-      },
+    setMissedAlerts((prev) => [newAlert, ...prev]);
+    setExpiredAlertId(newAlert.id);
+    setDoseLogs((prev) => ({
       ...prev,
-    ]);
-
-    showToast({
-      title: `SMS & Push Sent to ${settings.caregiverName} (${settings.caregiverRelation})`,
-      body: `Unconfirmed ${activeAlarmMed.name} (${formatTime12h(
-        activeAlarmDose.scheduledTime
-      )}) alert delivered to Caregiver Dashboard.`,
-      tone: 'alert',
-      actionLabel: 'Open Caregiver View',
-      onAction: () => {
-        stopRepeatingChime();
-        stopSpeaking();
-        setActiveAlarmDoseId(null);
-        setMode('caregiver');
+      [activeAlarm.doseLogKey]: {
+        id: activeAlarm.doseLogKey,
+        date: getTodayDateKey(),
+        medicineId: activeAlarmMed.id,
+        scheduledTime: activeAlarm.scheduledTime,
+        status: 'missed_alert_sent',
+        actionAt: nowShort,
       },
-    });
+    }));
+
+    showToast(
+      `5-Min Missed Alert: ${activeAlarmMed.name}`,
+      `Ready to send SMS & WhatsApp to ${primaryFamily.name} (${primaryFamily.phone}).`,
+      'alert'
+    );
   }, [
-    activeAlarmDoseId,
-    secondsRemaining,
-    activeAlarmDose,
+    activeAlarm,
     activeAlarmMed,
-    settings,
+    primaryFamily.name,
+    primaryFamily.phone,
+    profile,
+    secondsRemaining,
     showToast,
   ]);
 
-  // Confirm Dose (Reduces stock ONLY after confirmation!)
-  const confirmDose = useCallback(
-    (doseId: string, by: 'elderly' | 'caregiver' | 'voice' = 'elderly') => {
-      const targetDose = doses.find((d) => d.id === doseId);
-      if (!targetDose || targetDose.status === 'taken') return;
-
-      const med = medicines.find((m) => m.id === targetDose.medicineId);
-      if (!med) return;
-
-      stopRepeatingChime();
-      stopSpeaking();
-      if (activeAlarmDoseId === doseId) {
-        setActiveAlarmDoseId(null);
-      }
-
-      const nowTime = getCurrentFormattedTime();
-      const oldStock = med.remainingStock;
-      const newStock = Math.max(0, oldStock - med.doseQuantity);
-
-      setDoses((prev) =>
-        prev.map((d) =>
-          d.id === doseId
-            ? {
-                ...d,
-                status: 'taken',
-                confirmedAt: nowTime,
-                confirmedBy: by,
-              }
-            : d
-        )
-      );
-
-      setMedicines((prev) =>
-        prev.map((m) =>
-          m.id === med.id
-            ? {
-                ...m,
-                remainingStock: newStock,
-                confirmedDosesCount: m.confirmedDosesCount + 1,
-              }
-            : m
-        )
-      );
-
-      const actorLabel =
-        by === 'voice'
-          ? `${settings.elderlyName} (Voice Command)`
-          : by === 'caregiver'
-          ? `${settings.caregiverName} (Caregiver Verified)`
-          : `${settings.elderlyName} (One-Tap)`;
-
-      setHistory((prev) => [
-        {
-          id: `hist-${Date.now()}`,
-          timestamp: `Today, ${nowTime}`,
-          medicineName: med.name,
-          action: `Confirmed ${targetDose.slot} dose (${med.doseQuantity} ${med.doseUnit}${
-            med.doseQuantity > 1 ? 's' : ''
-          })`,
-          actor: actorLabel,
-          stockChange: `${oldStock} → ${newStock} ${med.doseUnit}s`,
-          type: 'taken',
-        },
-        ...prev,
-      ]);
-
-      const newNotifs: FamilyNotification[] = [
-        {
-          id: `notif-conf-${Date.now()}`,
-          type: 'dose_confirmed',
-          title: `Dose Confirmed: ${med.name}`,
-          message: `${actorLabel} confirmed ${med.doseQuantity} ${med.doseUnit}${
-            med.doseQuantity > 1 ? 's' : ''
-          } at ${nowTime}. Remaining stock: ${newStock}.`,
-          timestamp: nowTime,
-          read: by === 'caregiver',
-          doseId: targetDose.id,
-          medicineId: med.id,
-          severity: 'success',
-          channel: 'App Alert',
-        },
-      ];
-
-      if (newStock <= med.lowStockThreshold) {
-        newNotifs.unshift({
-          id: `notif-low-${Date.now() + 1}`,
-          type: 'low_stock',
-          title: `Low Stock Refill Needed: ${med.name}`,
-          message: `Only ${newStock} ${med.doseUnit}${
-            newStock === 1 ? '' : 's'
-          } remaining for ${settings.elderlyName}. Please arrange a refill.`,
-          timestamp: nowTime,
-          read: false,
-          medicineId: med.id,
-          severity: 'warning',
-          channel: 'Push & SMS',
-        });
-      }
-
-      setNotifications((prev) => [...newNotifs, ...prev]);
-
-      playSuccessChime();
-      if (by !== 'caregiver') {
-        const t = TRANSLATIONS[settings.language];
-        speakWithSettings(t.voiceResponses.taken);
-      }
-
-      showToast({
-        title: `${med.name} Confirmed!`,
-        body: `Stock reduced from ${oldStock} to ${newStock} ${med.doseUnit}s.`,
-        tone: 'success',
-      });
-    },
-    [doses, medicines, activeAlarmDoseId, settings, showToast]
-  );
-
-  const snoozeDose = useCallback(
-    (doseId: string) => {
-      stopRepeatingChime();
-      stopSpeaking();
-      if (activeAlarmDoseId === doseId) {
-        setActiveAlarmDoseId(null);
-      }
-      setDoses((prev) =>
-        prev.map((d) =>
-          d.id === doseId
-            ? { ...d, status: 'snoozed', snoozeCount: d.snoozeCount + 1 }
-            : d
-        )
-      );
-      const t = TRANSLATIONS[settings.language];
-      speakWithSettings(t.voiceResponses.snooze);
-      showToast({
-        title: 'Reminder Snoozed',
-        body: 'MediCare Companion will remind again shortly.',
-        tone: 'info',
-      });
-    },
-    [activeAlarmDoseId, settings.language, showToast]
-  );
-
-  const markDoseMissed = useCallback(
-    (doseId: string) => {
-      const target = doses.find((d) => d.id === doseId);
-      if (!target) return;
-      const med = medicines.find((m) => m.id === target.medicineId);
-      setDoses((prev) =>
-        prev.map((d) => (d.id === doseId ? { ...d, status: 'missed' } : d))
-      );
-      if (med) {
-        setHistory((prev) => [
-          {
-            id: `hist-miss-${Date.now()}`,
-            timestamp: `Today, ${getCurrentFormattedTime()}`,
-            medicineName: med.name,
-            action: `Marked ${target.slot} dose as missed (stock unchanged)`,
-            actor: `${settings.caregiverName} (Caregiver)`,
-            type: 'missed',
-          },
-          ...prev,
-        ]);
-      }
-    },
-    [doses, medicines, settings.caregiverName]
-  );
-
-  const initiateRealSupportCall = useCallback(
-    (target: {
-      name: string;
-      relation: string;
-      phone: string;
-      role: 'elderly' | 'family';
-      channel: 'Phone Call' | 'SMS' | 'WhatsApp';
-      initiatedFrom?: 'elderly' | 'caregiver' | 'voice' | 'alarm';
-      skipDialTrigger?: boolean;
-    }) => {
-      stopRepeatingChime();
-      const nowTime = getCurrentFormattedTime();
-      const logId = `call-${Date.now()}`;
-      const initiatedFrom =
-        target.initiatedFrom ?? (mode === 'elderly' ? 'elderly' : 'caregiver');
-
-      const newLog: CallLogEntry = {
-        id: logId,
-        timestamp: `Today, ${nowTime}`,
-        targetName: target.name,
-        targetRelation: target.relation,
-        targetPhone: target.phone,
-        targetRole: target.role,
-        channel: target.channel,
-        initiatedFrom,
-      };
-      setCallLogs((prev) => [newLog, ...prev]);
-
-      setHistory((prev) => [
-        {
-          id: `hist-call-${Date.now()}`,
-          timestamp: `Today, ${nowTime}`,
-          medicineName: 'Support Call System',
-          action: `${target.channel} placed to ${target.name} (${target.relation}) — ${target.phone}`,
-          actor:
-            initiatedFrom === 'voice'
-              ? `${settings.elderlyName} (Voice Command)`
-              : initiatedFrom === 'alarm'
-              ? `${settings.elderlyName} (Smart Alarm)`
-              : initiatedFrom === 'caregiver'
-              ? `${settings.caregiverName} (Caregiver)`
-              : `${settings.elderlyName} (Elderly Mode)`,
-          type: 'call',
-        },
-        ...prev,
-      ]);
-
-      if (target.role === 'family') {
-        setNotifications((prev) => [
-          {
-            id: `notif-call-${Date.now()}`,
-            type: 'call_requested',
-            title: `${settings.elderlyName} Initiated Real ${target.channel}`,
-            message: `Direct ${target.channel.toLowerCase()} connected to ${target.name} (${target.relation}) at ${target.phone}.`,
-            timestamp: nowTime,
-            read: false,
-            severity: 'info',
-            channel: 'Emergency Call',
-          },
-          ...prev,
-        ]);
-      }
-
-      if (target.channel === 'Phone Call') {
-        if (!target.skipDialTrigger) {
-          triggerRealPhoneCall(target.phone);
-        }
-        setCallTarget({
-          logId,
-          name: target.name,
-          relation: target.relation,
-          phone: target.phone,
-          role: target.role,
-        });
-      } else {
-        showToast({
-          title: `Opening ${target.channel} for ${target.name}`,
-          body: `Connecting directly to ${target.phone}.`,
-          tone: 'info',
-        });
-      }
-    },
-    [mode, settings.caregiverName, settings.elderlyName, showToast]
-  );
-
-  const handleEndCall = useCallback(
-    (durationSeconds: number) => {
-      if (callTarget) {
-        setCallLogs((prev) =>
-          prev.map((entry) =>
-            entry.id === callTarget.logId
-              ? { ...entry, durationSeconds }
-              : entry
-          )
-        );
-      }
-      setCallTarget(null);
-    },
-    [callTarget]
-  );
-
-  const handleCallFamily = useCallback(
-    (
-      initiatedFrom: 'elderly' | 'caregiver' | 'voice' | 'alarm' = 'elderly',
-      skipDialTrigger = false
-    ) => {
-      const primary =
-        settings.familyContacts.find((c) => c.isPrimary) ??
-        settings.familyContacts[0];
-      initiateRealSupportCall({
-        name: primary?.name ?? settings.caregiverName,
-        relation: primary?.relation ?? settings.caregiverRelation,
-        phone: primary?.phone ?? settings.caregiverPhone,
-        role: 'family',
-        channel: 'Phone Call',
-        initiatedFrom,
-        skipDialTrigger,
-      });
-    },
-    [initiateRealSupportCall, settings]
-  );
-
-  const handleCallElderly = useCallback(
-    (skipDialTrigger = false) => {
-      initiateRealSupportCall({
-        name: settings.elderlyName,
-        relation: 'Elderly Person',
-        phone: settings.elderlyPhone,
-        role: 'elderly',
-        channel: 'Phone Call',
-        initiatedFrom: 'caregiver',
-        skipDialTrigger,
-      });
-    },
-    [initiateRealSupportCall, settings.elderlyName, settings.elderlyPhone]
-  );
-
-  // Contact Management Handlers (Elderly Person + Family Contacts)
-  const handleUpdateElderlyContact = useCallback(
-    (data: { elderlyName: string; elderlyPhone: string; elderlyNotes: string }) => {
-      setSettings((prev) => ({
-        ...prev,
-        elderlyName: data.elderlyName,
-        elderlyPhone: data.elderlyPhone,
-        elderlyNotes: data.elderlyNotes,
-      }));
-      showToast({
-        title: 'Elderly Contact Updated',
-        body: `Saved ${data.elderlyName} (${data.elderlyPhone}) for real-time phone calls.`,
-        tone: 'success',
-      });
-    },
-    [showToast]
-  );
-
-  const handleAddFamilyContact = useCallback(
-    (contact: Omit<FamilyContact, 'id'>) => {
-      const newContact: FamilyContact = {
-        ...contact,
-        id: `fam-${Date.now()}`,
-      };
-      setSettings((prev) => {
-        const baseList = contact.isPrimary
-          ? prev.familyContacts.map((c) => ({ ...c, isPrimary: false }))
-          : prev.familyContacts;
-        const nextList = [...baseList, newContact];
-        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
-        return {
-          ...prev,
-          familyContacts: nextList,
-          caregiverName: primary.name,
-          caregiverRelation: primary.relation,
-          caregiverPhone: primary.phone,
-        };
-      });
-      showToast({
-        title: 'Family Contact Added',
-        body: `${contact.name} (${contact.phone}) is ready for one-tap phone calls.`,
-        tone: 'success',
-      });
-    },
-    [showToast]
-  );
-
-  const handleUpdateFamilyContact = useCallback(
-    (id: string, updates: Partial<FamilyContact>) => {
-      setSettings((prev) => {
-        const nextList = prev.familyContacts.map((c) =>
-          c.id === id ? { ...c, ...updates } : c
-        );
-        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
-        return {
-          ...prev,
-          familyContacts: nextList,
-          caregiverName: primary?.name ?? prev.caregiverName,
-          caregiverRelation: primary?.relation ?? prev.caregiverRelation,
-          caregiverPhone: primary?.phone ?? prev.caregiverPhone,
-        };
-      });
-      showToast({
-        title: 'Family Contact Updated',
-        body: 'Phone number and contact details saved.',
-        tone: 'success',
-      });
-    },
-    [showToast]
-  );
-
-  const handleDeleteFamilyContact = useCallback(
-    (id: string) => {
-      setSettings((prev) => {
-        if (prev.familyContacts.length <= 1) return prev;
-        let nextList = prev.familyContacts.filter((c) => c.id !== id);
-        if (!nextList.some((c) => c.isPrimary) && nextList.length > 0) {
-          nextList = nextList.map((c, idx) => ({ ...c, isPrimary: idx === 0 }));
-        }
-        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
-        return {
-          ...prev,
-          familyContacts: nextList,
-          caregiverName: primary.name,
-          caregiverRelation: primary.relation,
-          caregiverPhone: primary.phone,
-        };
-      });
-      showToast({
-        title: 'Family Contact Removed',
-        body: 'Contact list updated.',
-        tone: 'info',
-      });
-    },
-    [showToast]
-  );
-
-  const handleSetPrimaryFamilyContact = useCallback(
-    (id: string) => {
-      setSettings((prev) => {
-        const nextList = prev.familyContacts.map((c) => ({
-          ...c,
-          isPrimary: c.id === id,
-        }));
-        const primary = nextList.find((c) => c.isPrimary) ?? nextList[0];
-        return {
-          ...prev,
-          familyContacts: nextList,
-          caregiverName: primary.name,
-          caregiverRelation: primary.relation,
-          caregiverPhone: primary.phone,
-        };
-      });
-      showToast({
-        title: 'Primary Family Contact Updated',
-        body: 'Escalation alerts and quick-call buttons now connect to this contact.',
-        tone: 'success',
-      });
-    },
-    [showToast]
-  );
-
-  const handleUpdateSettings = useCallback((partial: Partial<AppSettings>) => {
-    setSettings((prev) => {
-      const next: AppSettings = { ...prev, ...partial };
-      if (
-        partial.caregiverName !== undefined ||
-        partial.caregiverRelation !== undefined ||
-        partial.caregiverPhone !== undefined
-      ) {
-        const hasPrimary = next.familyContacts.some((c) => c.isPrimary);
-        next.familyContacts = next.familyContacts.map((c, idx) =>
-          c.isPrimary || (!hasPrimary && idx === 0)
-            ? {
-                ...c,
-                name: next.caregiverName,
-                relation: next.caregiverRelation,
-                phone: next.caregiverPhone,
-                isPrimary: true,
-              }
-            : c
-        );
-      }
-      return next;
-    });
-  }, []);
-
-  const handleOpenSupportCalls = useCallback(() => {
-    setSupportFocusSignal((n) => n + 1);
-    window.setTimeout(() => {
-      document
-        .getElementById('support-call-system')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
-  }, []);
-
-  // Voice Command Execution (works for real mic transcript AND 1-tap voice demo chips)
-  const executeVoiceTranscript = useCallback(
-    (transcript: string) => {
-      setLastVoiceTranscript(transcript);
-      const intent = parseVoiceCommand(transcript);
-      const t = TRANSLATIONS[settings.language];
-
-      if (intent === 'taken') {
-        const targetId =
-          activeAlarmDoseId ||
-          doses.find(
-            (d) =>
-              d.status === 'ringing' ||
-              d.status === 'unconfirmed' ||
-              d.status === 'snoozed' ||
-              d.status === 'upcoming'
-          )?.id;
-
-        if (targetId) {
-          setLastVoiceReply(t.voiceResponses.taken);
-          confirmDose(targetId, 'voice');
-        } else {
-          setLastVoiceReply(t.voiceResponses.noActiveDose);
-          speakWithSettings(t.voiceResponses.noActiveDose);
-        }
-        return;
-      }
-
-      if (intent === 'snooze') {
-        const targetId =
-          activeAlarmDoseId ||
-          doses.find((d) => d.status === 'ringing' || d.status === 'upcoming')
-            ?.id;
-        setLastVoiceReply(t.voiceResponses.snooze);
-        if (targetId) {
-          snoozeDose(targetId);
-        } else {
-          speakWithSettings(t.voiceResponses.snooze);
-        }
-        return;
-      }
-
-      if (intent === 'call') {
-        const reply = t.voiceResponses.call(settings.caregiverName);
-        setLastVoiceReply(reply);
-        speakWithSettings(reply);
-        handleCallFamily('voice');
-        return;
-      }
-
-      if (intent === 'show') {
-        const pending = doses.filter(
-          (d) => d.status !== 'taken' && d.status !== 'missed'
-        ).length;
-        const reply = t.voiceResponses.show(pending, doses.length);
-        setLastVoiceReply(reply);
-        speakWithSettings(reply);
-        setMode('elderly');
-        return;
-      }
-
-      setLastVoiceReply(t.voiceResponses.unknown);
-      speakWithSettings(t.voiceResponses.unknown);
-    },
-    [
-      activeAlarmDoseId,
-      confirmDose,
-      doses,
-      handleCallFamily,
-      settings.caregiverName,
-      settings.language,
-      snoozeDose,
-    ]
-  );
-
-  const handleStartVoice = useCallback(() => {
-    if (isListening) {
-      stopRecRef.current?.();
-      setIsListening(false);
-      return;
-    }
-
-    if (!isSpeechRecognitionSupported()) {
-      showToast({
-        title: 'Microphone Speech API Not Available in This Browser',
-        body: 'Tap any of the 4 voice command buttons below to test multilingual voice control!',
-        tone: 'info',
-      });
-      return;
-    }
-
-    stopSpeaking();
-    setIsListening(true);
-    stopRecRef.current = startVoiceRecognition(
-      settings.language,
-      (transcript) => {
-        setIsListening(false);
-        executeVoiceTranscript(transcript);
-      },
-      () => {
-        setIsListening(false);
-      }
-    );
-  }, [isListening, settings.language, executeVoiceTranscript, showToast]);
-
-  // Add New Medicine (Feature 1)
-  const handleAddMedicine = useCallback(
-    (medData: Omit<Medicine, 'id' | 'confirmedDosesCount'>) => {
-      const newMedId = `med-${Date.now()}`;
-      const newMed: Medicine = {
-        ...medData,
-        id: newMedId,
-        confirmedDosesCount: 0,
-      };
-
-      const newDoses: DoseRecord[] = newMed.schedules.map((sch, idx) => ({
-        id: `dose-${Date.now()}-${idx}`,
-        medicineId: newMedId,
-        slot: sch.slot,
-        scheduledTime: sch.time,
-        status: 'upcoming',
-        snoozeCount: 0,
-      }));
-
-      setMedicines((prev) => [newMed, ...prev]);
-      setDoses((prev) => [...prev, ...newDoses]);
-      setHistory((prev) => [
-        {
-          id: `hist-reg-${Date.now()}`,
-          timestamp: `Today, ${getCurrentFormattedTime()}`,
-          medicineName: newMed.name,
-          action: `Registered (${newMed.totalInitialStock} ${newMed.doseUnit}s, ${newMed.schedules.length}x daily)`,
-          actor: `${settings.caregiverName} (Prescription Verified)`,
-          type: 'registered',
-        },
-        ...prev,
-      ]);
-
-      showToast({
-        title: `Registered ${newMed.name}`,
-        body: `Added to Elderly View with ${newDoses.length} daily reminder${
-          newDoses.length > 1 ? 's' : ''
-        }.`,
-        tone: 'success',
-      });
-    },
-    [settings.caregiverName, showToast]
-  );
-
-  // Refill Stock (Feature 3)
-  const handleRefillMedicine = useCallback(
-    (medicineId: string, amount: number) => {
+  // GREEN "TAKEN" BUTTON HANDLER (Deducts from sheet/bottle & triggers <=5 refill reminder)
+  const handleMarkTaken = useCallback(
+    (medicineId: string, scheduledTime: string) => {
       const med = medicines.find((m) => m.id === medicineId);
       if (!med) return;
-      const oldStock = med.remainingStock;
-      const newStock = oldStock + amount;
+
+      stopRepeatingChime();
+      stopSpeaking();
+
+      const todayKey = getTodayDateKey();
+      const key = makeDoseLogKey(todayKey, med.id, scheduledTime);
+      const nowShort = formatCurrentTimeShort();
+
+      const newRemaining = Math.max(0, med.remainingCount - med.doseAmount);
+      const isNowLow =
+        med.kind === 'syrup'
+          ? Math.floor(newRemaining / Math.max(1, med.doseAmount)) <=
+            med.refillAlertAt
+          : newRemaining <= med.refillAlertAt;
 
       setMedicines((prev) =>
         prev.map((m) =>
-          m.id === medicineId
-            ? {
-                ...m,
-                remainingStock: newStock,
-                totalInitialStock: Math.max(m.totalInitialStock, newStock),
-              }
-            : m
+          m.id === med.id ? { ...m, remainingCount: newRemaining } : m
         )
       );
 
-      const nowTime = getCurrentFormattedTime();
-      setHistory((prev) => [
-        {
-          id: `hist-refill-${Date.now()}`,
-          timestamp: `Today, ${nowTime}`,
-          medicineName: med.name,
-          action: `Refilled +${amount} ${med.doseUnit}s`,
-          actor: `${settings.caregiverName} (Caregiver)`,
-          stockChange: `${oldStock} → ${newStock} ${med.doseUnit}s`,
-          type: 'refill',
-        },
+      setDoseLogs((prev) => ({
         ...prev,
-      ]);
-
-      setNotifications((prev) => [
-        {
-          id: `notif-refill-${Date.now()}`,
-          type: 'refill_done',
-          title: `Stock Refilled: ${med.name}`,
-          message: `${settings.caregiverName} added +${amount} ${med.doseUnit}s. New stock total: ${newStock}.`,
-          timestamp: nowTime,
-          read: true,
-          medicineId,
-          severity: 'success',
-          channel: 'App Alert',
+        [key]: {
+          id: key,
+          date: todayKey,
+          medicineId: med.id,
+          scheduledTime,
+          status: 'taken',
+          actionAt: nowShort,
         },
-        ...prev,
-      ]);
+      }));
 
-      showToast({
-        title: `Refilled ${med.name}`,
-        body: `Inventory updated to ${newStock} ${med.doseUnit}s.`,
-        tone: 'success',
-      });
+      // Resolve any open missed alert for this dose if taken late
+      setMissedAlerts((prev) =>
+        prev.map((a) =>
+          a.doseLogKey === key ? { ...a, resolved: true } : a
+        )
+      );
+
+      if (activeAlarm?.doseLogKey === key) {
+        setActiveAlarm(null);
+        setExpiredAlertId(null);
+      }
+
+      playSuccessChime();
+      speakWithSettings(
+        buildTakenVoiceMessage(voiceSettings.language, med.name, isNowLow)
+      );
+
+      if (isNowLow) {
+        showToast(
+          `Refill Reminder: ${med.name}`,
+          med.kind === 'syrup'
+            ? `Taken! Only ${newRemaining} ml left (≤ 5 doses). Please refill bottle soon.`
+            : `Taken! Only ${newRemaining} tablet${
+                newRemaining === 1 ? '' : 's'
+              } left in sheet (≤ 5 left). Please refill soon!`,
+          'warning'
+        );
+      } else {
+        showToast(
+          `${med.name} Marked Taken`,
+          `Remaining: ${newRemaining} ${med.kind === 'syrup' ? 'ml' : 'tablets'}.`,
+          'success'
+        );
+      }
     },
-    [medicines, settings.caregiverName, showToast]
+    [activeAlarm, medicines, showToast, speakWithSettings, voiceSettings.language]
   );
 
-  const handleDeleteMedicine = useCallback((medicineId: string) => {
-    setMedicines((prev) => prev.filter((m) => m.id !== medicineId));
-    setDoses((prev) => prev.filter((d) => d.medicineId !== medicineId));
-  }, []);
+  // Add Medicine Handler
+  const handleAddMedicine = useCallback(
+    (medData: Omit<Medicine, 'id' | 'createdAt'>) => {
+      const newMed: Medicine = {
+        ...medData,
+        name: sanitizeText(medData.name, 80),
+        notes: medData.notes ? sanitizeText(medData.notes, 120) : undefined,
+        id: `med-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      setMedicines((prev) => [newMed, ...prev]);
+      showToast(
+        `${newMed.name} Registered`,
+        `${newMed.times.length} daily alarm(s) set. Refill alert active at 5 left.`,
+        'success'
+      );
+      setActiveTab('schedule');
+    },
+    [showToast]
+  );
 
-  const handleResetDemo = useCallback(() => {
-    stopRepeatingChime();
-    stopSpeaking();
-    setActiveAlarmDoseId(null);
-    setMedicines(INITIAL_MEDICINES);
-    setDoses(INITIAL_DOSES);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setHistory(INITIAL_HISTORY);
-    setCallLogs(INITIAL_CALL_LOGS);
-    setSettings(normalizeSettings(INITIAL_SETTINGS));
-    setLastVoiceTranscript('');
-    setLastVoiceReply('');
-    localStorage.removeItem(STORAGE_KEY);
-    showToast({
-      title: 'Demo Data Reset',
-      body: 'Restored initial medicines, 30 → 22 stock example, and schedule.',
-      tone: 'info',
-    });
-  }, [showToast]);
+  const handleRefillMedicine = useCallback(
+    (medicineId: string) => {
+      const med = medicines.find((m) => m.id === medicineId);
+      if (!med) return;
+      const nextCount = med.remainingCount + med.sheetTotalCount;
+      setMedicines((prev) =>
+        prev.map((m) =>
+          m.id === medicineId ? { ...m, remainingCount: nextCount } : m
+        )
+      );
+      showToast(
+        `${med.name} Refilled`,
+        `Updated stock to ${nextCount} ${med.kind === 'syrup' ? 'ml' : 'tablets'}.`,
+        'success'
+      );
+    },
+    [medicines, showToast]
+  );
 
-  const unreadNotifications = notifications.filter((n) => !n.read).length;
+  const handleDeleteMedicine = useCallback(
+    (medicineId: string) => {
+      setMedicines((prev) => prev.filter((m) => m.id !== medicineId));
+      showToast('Medicine Removed', 'Removed from your daily schedule.', 'warning');
+    },
+    [showToast]
+  );
+
+  const handleTestVoiceSample = useCallback(
+    (lang: Language) => {
+      const sampleMed = medicines[0];
+      const text = buildAlarmVoiceMessage({
+        language: lang,
+        patientName: profile?.patientName || 'Lakshmi Devi',
+        medicineName: sampleMed?.name || 'Amlodipine',
+        kind: sampleMed?.kind || 'tablet',
+        doseAmount: sampleMed?.doseAmount || 1,
+        mealTiming: sampleMed?.mealTiming || 'after_breakfast',
+      });
+      speakWithSettings(text, lang);
+    },
+    [medicines, profile?.patientName, speakWithSettings]
+  );
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
+
+  // STEP 1: FIRST SCREEN — PATIENT DETAILS & FAMILY MEMBER CONTACT SETUP
+  if (!profile) {
+    return (
+      <SetupScreen
+        language={voiceSettings.language}
+        onLanguageChange={(lang) =>
+          setVoiceSettings((prev) => ({ ...prev, language: lang }))
+        }
+        onTestVoice={handleTestVoiceSample}
+        onCompleteSetup={(newProfile) => {
+          setProfile(newProfile);
+          setActiveTab('register');
+          showToast(
+            'Profile Saved!',
+            'Now register your tablets or syrups with sheet count & alarm times.',
+            'success'
+          );
+        }}
+      />
+    );
+  }
+
+  const ui = UI_STRINGS[voiceSettings.language];
+  const unresolvedAlerts = missedAlerts.filter((a) => !a.resolved);
+  const lowStockCount = medicines.filter((m) =>
+    m.kind === 'syrup'
+      ? Math.floor(m.remainingCount / Math.max(1, m.doseAmount)) <= m.refillAlertAt
+      : m.remainingCount <= m.refillAlertAt
+  ).length;
+  const alertsBadge = unresolvedAlerts.length + lowStockCount;
+
+  const expiredAlertObj = expiredAlertId
+    ? missedAlerts.find((a) => a.id === expiredAlertId) ?? null
+    : null;
+
+  const navItems: {
+    key: AppTab;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    badge?: number;
+  }[] = [
+    { key: 'schedule', label: ui.navSchedule, icon: CalendarClock },
+    { key: 'register', label: ui.navRegister, icon: PlusCircle },
+    { key: 'contacts', label: ui.navContacts, icon: PhoneCall },
+    {
+      key: 'alerts',
+      label: ui.navAlerts,
+      icon: Bell,
+      badge: alertsBadge > 0 ? alertsBadge : undefined,
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-[#FBF9F5] text-[#1C252C]">
-      <Navbar
-        mode={mode}
-        onModeChange={setMode}
-        settings={settings}
-        onLanguageChange={(lang: Language) =>
-          setSettings((prev) => ({ ...prev, language: lang }))
-        }
-        unreadNotifications={unreadNotifications}
-        onTriggerDemoAlarm={handleTriggerDemoAlarm}
-        onToggleFastGrace={() =>
-          setSettings((prev) => ({
-            ...prev,
-            demoFastGraceMode: !prev.demoFastGraceMode,
-          }))
-        }
-        onResetDemo={handleResetDemo}
-        onOpenSupportCalls={handleOpenSupportCalls}
-        hasActiveAlarm={Boolean(activeAlarmDoseId)}
-      />
+    <div className="min-h-screen bg-[#F7F8F7] pb-24 text-[#142426] md:pb-12">
+      {/* RESPONSIVE APP TOP BAR (MOBILE, TABLET, LAPTOP) */}
+      <header className="sticky top-0 z-40 border-b border-[#E4E9E8] bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          {/* App Brand & Logo */}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <AppLogo size="sm" />
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold tracking-tight text-[#084C52] sm:text-lg">
+                MediCare Companion
+              </h1>
+              <p className="truncate text-[11px] font-semibold text-[#526D73]">
+                {profile.patientName} • {ui.appTagline}
+              </p>
+            </div>
+          </div>
 
-      {mode === 'elderly' ? (
-        <ElderlyView
-          medicines={medicines}
-          doses={doses}
-          settings={settings}
-          callLogs={callLogs}
-          isListening={isListening}
-          lastVoiceTranscript={lastVoiceTranscript}
-          lastVoiceReply={lastVoiceReply}
-          onStartVoice={handleStartVoice}
-          onSimulateVoiceCommand={executeVoiceTranscript}
-          onConfirmDose={(id, via) => confirmDose(id, via ?? 'elderly')}
-          onSnoozeDose={snoozeDose}
-          onTriggerAlarmForDose={triggerAlarmForDose}
-          onSpeakText={(txt) => speakWithSettings(txt)}
-          onCallFamily={(skipDial) => handleCallFamily('elderly', skipDial)}
-          onUpdateElderlyContact={handleUpdateElderlyContact}
-          onAddFamilyContact={handleAddFamilyContact}
-          onUpdateFamilyContact={handleUpdateFamilyContact}
-          onDeleteFamilyContact={handleDeleteFamilyContact}
-          onSetPrimaryFamilyContact={handleSetPrimaryFamilyContact}
-          onInitiateRealCall={(target) =>
-            initiateRealSupportCall({ ...target, initiatedFrom: 'elderly' })
+          {/* Desktop / Tablet Navigation Tabs */}
+          <nav className="hidden items-center gap-1 rounded-2xl border border-[#DCEAEA] bg-[#F4FAFA] p-1 md:flex">
+            {navItems.map(({ key, label, icon: Icon, badge }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveTab(key)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition cursor-pointer lg:text-sm ${
+                  activeTab === key
+                    ? 'bg-[#0D7377] text-white shadow-xs'
+                    : 'text-[#4B646B] hover:bg-white'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+                {badge !== undefined && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      activeTab === key
+                        ? 'bg-white text-[#0D7377]'
+                        : 'bg-[#DC2626] text-white'
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          {/* Language Switcher + Install App Button */}
+          <div className="flex items-center gap-1.5">
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                className="hidden items-center gap-1.5 rounded-xl bg-[#16A34A] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D] cursor-pointer sm:inline-flex"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Install App</span>
+              </button>
+            )}
+
+            <div className="flex items-center gap-0.5 rounded-xl border border-[#DCEAEA] bg-[#F4FAFA] p-0.5">
+              {(['en', 'te', 'hi'] as Language[]).map((lang) => (
+                <button
+                  key={lang}
+                  type="button"
+                  onClick={() =>
+                    setVoiceSettings((prev) => ({ ...prev, language: lang }))
+                  }
+                  className={`rounded-lg px-2 py-1 text-[11px] font-extrabold transition cursor-pointer sm:px-2.5 sm:text-xs ${
+                    voiceSettings.language === lang
+                      ? 'bg-[#0D7377] text-white'
+                      : 'text-[#4B646B] hover:bg-white'
+                  }`}
+                >
+                  {lang === 'en' ? 'EN' : LANGUAGE_META[lang].nativeLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* MAIN APP CONTENT */}
+      <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
+        {activeTab === 'schedule' && (
+          <ScheduleView
+            now={now}
+            profile={profile}
+            primaryFamily={primaryFamily}
+            medicines={medicines}
+            doseLogs={doseLogs}
+            unresolvedAlerts={unresolvedAlerts}
+            language={voiceSettings.language}
+            onMarkTaken={handleMarkTaken}
+            onTriggerAlarm={(medId, tm) => launchAlarm(medId, tm, true)}
+            onSpeakText={(txt) => speakWithSettings(txt)}
+            onRefillMedicine={handleRefillMedicine}
+            onMarkAlertChannelOpened={(alertId, ch) =>
+              setMissedAlerts((prev) =>
+                prev.map((a) =>
+                  a.id === alertId
+                    ? ch === 'sms'
+                      ? { ...a, smsOpened: true }
+                      : { ...a, whatsappOpened: true }
+                    : a
+                )
+              )
+            }
+            onGoToRegister={() => setActiveTab('register')}
+          />
+        )}
+
+        {activeTab === 'register' && (
+          <MedicineRegistry
+            medicines={medicines}
+            language={voiceSettings.language}
+            onAddMedicine={handleAddMedicine}
+            onRefillMedicine={handleRefillMedicine}
+            onDeleteMedicine={handleDeleteMedicine}
+            onTestAlarm={(medId, tm) => launchAlarm(medId, tm, true)}
+          />
+        )}
+
+        {activeTab === 'contacts' && (
+          <ContactsPanel
+            profile={profile}
+            language={voiceSettings.language}
+            onUpdatePatient={(updates) => {
+              setProfile((prev) => (prev ? { ...prev, ...updates } : prev));
+              showToast('Patient Contact Updated', 'Saved successfully.', 'success');
+            }}
+            onAddFamily={(contact) => {
+              const added: FamilyContact = {
+                ...contact,
+                id: `fam-${Date.now()}`,
+              };
+              setProfile((prev) => {
+                if (!prev) return prev;
+                const base = contact.isPrimary
+                  ? prev.familyContacts.map((c) => ({ ...c, isPrimary: false }))
+                  : prev.familyContacts;
+                return { ...prev, familyContacts: [...base, added] };
+              });
+              showToast(
+                'Family Contact Added',
+                `${contact.name} (${contact.phone}) saved.`,
+                'success'
+              );
+            }}
+            onUpdateFamily={(id, updates) => {
+              setProfile((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      familyContacts: prev.familyContacts.map((c) =>
+                        c.id === id ? { ...c, ...updates } : c
+                      ),
+                    }
+                  : prev
+              );
+              showToast('Family Contact Updated', 'Saved successfully.', 'success');
+            }}
+            onDeleteFamily={(id) => {
+              setProfile((prev) => {
+                if (!prev || prev.familyContacts.length <= 1) return prev;
+                let list = prev.familyContacts.filter((c) => c.id !== id);
+                if (!list.some((c) => c.isPrimary)) {
+                  list = list.map((c, idx) => ({ ...c, isPrimary: idx === 0 }));
+                }
+                return { ...prev, familyContacts: list };
+              });
+              showToast('Contact Removed', 'Family contact list updated.', 'warning');
+            }}
+            onSetPrimaryFamily={(id) => {
+              setProfile((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      familyContacts: prev.familyContacts.map((c) => ({
+                        ...c,
+                        isPrimary: c.id === id,
+                      })),
+                    }
+                  : prev
+              );
+              showToast(
+                'Primary Contact Updated',
+                '5-minute missed alerts will now go to this contact.',
+                'success'
+              );
+            }}
+          />
+        )}
+
+        {activeTab === 'alerts' && (
+          <AlertsAndVoicePanel
+            profile={profile}
+            primaryFamily={primaryFamily}
+            medicines={medicines}
+            missedAlerts={missedAlerts}
+            voiceSettings={voiceSettings}
+            onUpdateVoiceSettings={(partial) =>
+              setVoiceSettings((prev) => ({ ...prev, ...partial }))
+            }
+            onTestVoice={handleTestVoiceSample}
+            onRefillMedicine={handleRefillMedicine}
+            onMarkAlertChannelOpened={(alertId, ch) =>
+              setMissedAlerts((prev) =>
+                prev.map((a) =>
+                  a.id === alertId
+                    ? ch === 'sms'
+                      ? { ...a, smsOpened: true }
+                      : { ...a, whatsappOpened: true }
+                    : a
+                )
+              )
+            }
+            onResolveAlert={(alertId) =>
+              setMissedAlerts((prev) =>
+                prev.map((a) => (a.id === alertId ? { ...a, resolved: true } : a))
+              )
+            }
+          />
+        )}
+      </main>
+
+      {/* MOBILE BOTTOM NATIVE-STYLE APP NAVIGATION BAR */}
+      <nav className="fixed right-0 bottom-0 left-0 z-40 border-t border-[#DCEAEA] bg-white/95 px-2 pt-1.5 backdrop-blur-md pb-safe md:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
+          {navItems.map(({ key, label, icon: Icon, badge }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[11px] font-extrabold transition cursor-pointer ${
+                activeTab === key
+                  ? 'bg-[#E6F4F3] text-[#084C52]'
+                  : 'text-[#64748B]'
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+              <span className="truncate">{label}</span>
+              {badge !== undefined && (
+                <span className="absolute top-1 right-3 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-extrabold text-white">
+                  {badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* FULL-SCREEN REAL-TIME MEDICINE ALARM POPUP */}
+      {activeAlarm && activeAlarmMed && (
+        <MedicineAlarmModal
+          medicine={activeAlarmMed}
+          scheduledTime={activeAlarm.scheduledTime}
+          profile={profile}
+          primaryFamily={primaryFamily}
+          language={voiceSettings.language}
+          secondsRemaining={secondsRemaining}
+          totalSeconds={activeAlarm.totalSeconds}
+          expiredAlert={expiredAlertObj}
+          onLanguageChange={(lang) =>
+            setVoiceSettings((prev) => ({ ...prev, language: lang }))
           }
-        />
-      ) : (
-        <CaregiverDashboard
-          medicines={medicines}
-          doses={doses}
-          notifications={notifications}
-          history={history}
-          callLogs={callLogs}
-          settings={settings}
-          supportFocusSignal={supportFocusSignal}
-          onConfirmDoseByCaregiver={(id) => confirmDose(id, 'caregiver')}
-          onMarkDoseMissed={markDoseMissed}
-          onTriggerAlarmForDose={triggerAlarmForDose}
-          onRefillMedicine={handleRefillMedicine}
-          onDeleteMedicine={handleDeleteMedicine}
-          onAddMedicine={handleAddMedicine}
-          onMarkAllRead={() =>
-            setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
-          }
-          onUpdateSettings={handleUpdateSettings}
-          onTestVoice={(lang) => {
-            const t = TRANSLATIONS[lang];
+          onReplayVoice={(langOverride) => {
+            const lang = langOverride ?? voiceSettings.language;
             speakWithSettings(
-              t.alarmSpoken(
-                t.slotLabels.morning,
-                1,
-                'tablet',
-                medicines[0]?.instruction[lang] ?? ''
-              ),
+              buildAlarmVoiceMessage({
+                language: lang,
+                patientName: profile.patientName,
+                medicineName: activeAlarmMed.name,
+                kind: activeAlarmMed.kind,
+                doseAmount: activeAlarmMed.doseAmount,
+                mealTiming: activeAlarmMed.mealTiming,
+              }),
               lang
             );
           }}
-          onCallElderly={handleCallElderly}
-          onUpdateElderlyContact={handleUpdateElderlyContact}
-          onAddFamilyContact={handleAddFamilyContact}
-          onUpdateFamilyContact={handleUpdateFamilyContact}
-          onDeleteFamilyContact={handleDeleteFamilyContact}
-          onSetPrimaryFamilyContact={handleSetPrimaryFamilyContact}
-          onInitiateRealCall={(target) =>
-            initiateRealSupportCall({ ...target, initiatedFrom: 'caregiver' })
+          onPressTaken={() =>
+            handleMarkTaken(activeAlarmMed.id, activeAlarm.scheduledTime)
           }
-        />
-      )}
-
-      {/* Feature 2 & 4: Full-Screen Smart Medicine Alarm Modal */}
-      {activeAlarmDose && activeAlarmMed && (
-        <SmartAlarmModal
-          dose={activeAlarmDose}
-          medicine={activeAlarmMed}
-          settings={settings}
-          secondsRemaining={secondsRemaining}
-          totalGraceSeconds={totalGraceSeconds}
-          graceExpired={graceExpired}
-          isListening={isListening}
-          onConfirm={() => confirmDose(activeAlarmDose.id, 'elderly')}
-          onSnooze={() => snoozeDose(activeAlarmDose.id)}
-          onCallFamily={(skipDial) => handleCallFamily('alarm', skipDial)}
-          onReplayVoice={() => {
-            const t = TRANSLATIONS[settings.language];
-            speakWithSettings(
-              t.alarmSpoken(
-                t.slotLabels[activeAlarmDose.slot],
-                activeAlarmMed.doseQuantity,
-                activeAlarmMed.doseUnit,
-                activeAlarmMed.instruction[settings.language]
+          onFastTestExpiry={() => setSecondsRemaining(5)}
+          onMarkAlertChannelOpened={(alertId, ch) =>
+            setMissedAlerts((prev) =>
+              prev.map((a) =>
+                a.id === alertId
+                  ? ch === 'sms'
+                    ? { ...a, smsOpened: true }
+                    : { ...a, whatsappOpened: true }
+                  : a
               )
-            );
-          }}
-          onStartVoice={handleStartVoice}
-          onFastForwardGrace={() => setSecondsRemaining(3)}
-          onDismissWithoutConfirm={() => {
+            )
+          }
+          onDismiss={() => {
             stopRepeatingChime();
             stopSpeaking();
-            setActiveAlarmDoseId(null);
+            setActiveAlarm(null);
+            setExpiredAlertId(null);
           }}
         />
       )}
 
-      {/* Real-Time Support Phone Call Overlay */}
-      {callTarget && (
-        <CallFamilyModal
-          targetName={callTarget.name}
-          targetRelation={callTarget.relation}
-          phoneNumber={callTarget.phone}
-          targetRole={callTarget.role}
-          onEndCall={handleEndCall}
-        />
-      )}
-
-      {/* Live Toast Notification (especially visible when Family Alert fires!) */}
+      {/* LIVE TOAST FEEDBACK */}
       {toast && (
-        <div className="fixed right-4 bottom-4 z-50 w-full max-w-md animate-in fade-in slide-in-from-bottom-4">
+        <div className="fixed right-4 bottom-20 z-50 w-[calc(100%-2rem)] max-w-sm md:bottom-5">
           <div
-            className={`flex items-start gap-3 rounded-2xl border-2 p-4 shadow-xl ${
+            className={`flex items-start gap-3 rounded-2xl border-2 p-3.5 shadow-xl ${
               toast.tone === 'alert'
                 ? 'border-[#DC2626] bg-[#FEF2F2] text-[#7F1D1D]'
-                : toast.tone === 'success'
-                ? 'border-[#16A34A] bg-[#F0FDF4] text-[#14532D]'
-                : 'border-[#0D7377] bg-white text-[#1C252C]'
+                : toast.tone === 'warning'
+                ? 'border-[#F59E0B] bg-[#FFFBEB] text-[#78350F]'
+                : 'border-[#16A34A] bg-[#F0FDF4] text-[#14532D]'
             }`}
           >
-            {toast.tone === 'alert' ? (
-              <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0 text-[#DC2626]" />
-            ) : toast.tone === 'success' ? (
-              <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-[#16A34A]" />
+            {toast.tone === 'alert' || toast.tone === 'warning' ? (
+              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
             ) : (
-              <BellRing className="mt-0.5 h-6 w-6 shrink-0 text-[#0D7377]" />
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#16A34A]" />
             )}
             <div className="flex-1">
               <p className="text-sm font-extrabold">{toast.title}</p>
-              <p className="mt-0.5 text-xs font-medium opacity-90">
+              <p className="mt-0.5 text-xs font-semibold opacity-90">
                 {toast.body}
               </p>
-              {toast.actionLabel && toast.onAction && (
-                <button
-                  type="button"
-                  onClick={toast.onAction}
-                  className="mt-2 rounded-xl bg-[#DC2626] px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#B91C1C] cursor-pointer"
-                >
-                  {toast.actionLabel}
-                </button>
-              )}
             </div>
             <button
               type="button"
@@ -1250,20 +894,6 @@ export function App() {
           </div>
         </div>
       )}
-
-      {/* Safety Footer */}
-      <footer className="border-t border-[#E8E3D9] bg-[#F5F1E9] py-5 text-center text-xs font-medium text-[#5B6B76]">
-        <div className="mx-auto max-w-5xl px-4">
-          <p className="font-bold text-[#084C52]">
-            MediCare Companion — Smart Medication Assistant for Elderly People
-          </p>
-          <p className="mt-1">
-            Safety Note: Medicine photographs assist visual recognition for
-            elderly users. All dosages and schedules must be verified against a
-            doctor&rsquo;s prescription by an authorized caregiver.
-          </p>
-        </div>
-      </footer>
     </div>
   );
 }

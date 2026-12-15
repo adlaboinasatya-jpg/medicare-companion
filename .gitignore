@@ -1,8 +1,9 @@
-node_modules/
-dist/
-.env
-.env.local
-.DS_Store
-*.log
+node_modules
+dist
 *.tsbuildinfo
-
+.DS_Store
+*.local
+.env
+.env.*
+server/.env
+!server/.env.example

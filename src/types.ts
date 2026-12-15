@@ -1,78 +1,13 @@
 export type Language = 'en' | 'te' | 'hi';
 
-export type TimeSlot = 'morning' | 'afternoon' | 'night';
+export type MedicineKind = 'tablet' | 'syrup';
 
-export type DoseStatus =
-  | 'upcoming'
-  | 'ringing'
-  | 'snoozed'
-  | 'taken'
-  | 'unconfirmed'
-  | 'missed';
-
-export interface MedicineSchedule {
-  slot: TimeSlot;
-  time: string; // HH:mm (24h)
-}
-
-export interface Medicine {
-  id: string;
-  name: string;
-  purpose: string;
-  imageUrl: string;
-  totalInitialStock: number;
-  remainingStock: number;
-  confirmedDosesCount: number;
-  lowStockThreshold: number;
-  doseQuantity: number;
-  doseUnit: 'tablet' | 'capsule' | 'softgel';
-  schedules: MedicineSchedule[];
-  instruction: Record<Language, string>;
-  startDate: string;
-  endDate?: string;
-  prescriptionVerified: boolean;
-  visualCue: string; // e.g., "Small blue-white round tablet"
-}
-
-export interface DoseRecord {
-  id: string;
-  medicineId: string;
-  slot: TimeSlot;
-  scheduledTime: string;
-  status: DoseStatus;
-  confirmedAt?: string;
-  confirmedBy?: 'elderly' | 'caregiver' | 'voice';
-  alertSentAt?: string;
-  snoozeCount: number;
-}
-
-export interface FamilyNotification {
-  id: string;
-  type:
-    | 'unconfirmed_dose'
-    | 'low_stock'
-    | 'dose_confirmed'
-    | 'call_requested'
-    | 'refill_done';
-  title: string;
-  message: string;
-  timestamp: string;
-  read: boolean;
-  doseId?: string;
-  medicineId?: string;
-  severity: 'critical' | 'warning' | 'info' | 'success';
-  channel: 'Push & SMS' | 'App Alert' | 'Emergency Call';
-}
-
-export interface HistoryEntry {
-  id: string;
-  timestamp: string;
-  medicineName: string;
-  action: string;
-  actor: string;
-  stockChange?: string;
-  type: 'taken' | 'missed' | 'alert' | 'refill' | 'registered' | 'call';
-}
+export type MealTiming =
+  | 'after_breakfast'
+  | 'before_meal'
+  | 'after_meal'
+  | 'before_sleep'
+  | 'anytime';
 
 export interface FamilyContact {
   id: string;
@@ -80,35 +15,74 @@ export interface FamilyContact {
   relation: string;
   phone: string;
   isPrimary?: boolean;
-  notes?: string;
 }
 
-export interface CallLogEntry {
-  id: string;
-  timestamp: string;
-  targetName: string;
-  targetRelation: string;
-  targetPhone: string;
-  targetRole: 'elderly' | 'family';
-  channel: 'Phone Call' | 'SMS' | 'WhatsApp';
-  initiatedFrom: 'elderly' | 'caregiver' | 'voice' | 'alarm';
-  durationSeconds?: number;
-}
-
-export interface AppSettings {
-  language: Language;
-  elderlyName: string;
-  elderlyPhone: string;
-  elderlyNotes: string;
-  caregiverName: string;
-  caregiverRelation: string;
-  caregiverPhone: string;
+export interface PatientProfile {
+  patientName: string;
+  patientPhone: string;
+  patientAge?: string;
+  patientNotes?: string;
   familyContacts: FamilyContact[];
-  gracePeriodMinutes: number;
-  demoFastGraceMode: boolean; // When true, grace timer is 15 seconds for live demo
-  voiceAutoSpeak: boolean;
-  voiceRate: number; // 0.8 to 1.15
-  voicePitch: number; // 0.8 to 1.25
+}
+
+export interface Medicine {
+  id: string;
+  kind: MedicineKind;
+  name: string;
+  imageUrl: string;
+  /** For tablet: pills per dose (e.g., 1, 2). For syrup: ml per dose (e.g., 5, 10). */
+  doseAmount: number;
+  /** For tablet: total tablets in one full sheet (e.g., 10, 15, 30). For syrup: total ml in one full bottle (e.g., 100, 150). */
+  sheetTotalCount: number;
+  /** Current remaining tablets (or ml for syrup). */
+  remainingCount: number;
+  /** Alert threshold: default 5 (before last 5 tablets or 5 syrup doses finish). */
+  refillAlertAt: number;
+  /** Daily reminder times in 24h HH:mm format, e.g. ['08:00', '20:30'] */
+  times: string[];
+  mealTiming: MealTiming;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface DoseLog {
+  /** Unique key: YYYY-MM-DD__medicineId__HH:mm */
+  id: string;
+  date: string;
+  medicineId: string;
+  scheduledTime: string;
+  status: 'taken' | 'missed_alert_sent';
+  actionAt: string;
+}
+
+export interface MissedMedicineAlert {
+  id: string;
+  doseLogKey: string;
+  medicineId: string;
+  medicineName: string;
+  medicineKind: MedicineKind;
+  doseLabel: string;
+  scheduledTime: string;
+  triggeredAt: string;
+  message: string;
+  smsOpened: boolean;
+  whatsappOpened: boolean;
+  resolved: boolean;
+}
+
+export interface VoiceSettings {
+  language: Language;
+  pitch: number;
+  rate: number;
+  autoSpeak: boolean;
   preferredVoiceURI: Partial<Record<Language, string>>;
-  consentGranted: boolean;
+}
+
+export interface ActiveAlarm {
+  doseLogKey: string;
+  medicineId: string;
+  scheduledTime: string;
+  startedAtMs: number;
+  /** Real 5 minutes = 300 seconds */
+  totalSeconds: number;
 }

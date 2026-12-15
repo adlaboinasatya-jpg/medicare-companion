@@ -1,13 +1,46 @@
-import { TimeSlot } from '../types';
+export function getTodayDateKey(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
-export function formatTime12h(time24: string): string {
-  const [hStr, mStr] = time24.split(':');
+export function getCurrentHHMM(now: Date = new Date()): string {
+  const h = String(now.getHours()).padStart(2, '0');
+  const m = String(now.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export function getOffsetHHMM(offsetMinutes: number): string {
+  const target = new Date(Date.now() + offsetMinutes * 60_000);
+  return getCurrentHHMM(target);
+}
+
+export function formatTime12h(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(':');
   const h = Number(hStr);
   const m = Number(mStr);
-  if (Number.isNaN(h) || Number.isNaN(m)) return time24;
-  const period = h >= 12 ? 'PM' : 'AM';
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
   const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+  return `${String(hour12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function formatLiveClock(now: Date): string {
+  return now.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+}
+
+export function formatCurrentTimeShort(now: Date = new Date()): string {
+  return now.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 export function formatCountdown(totalSeconds: number): string {
@@ -17,20 +50,10 @@ export function formatCountdown(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function getCurrentFormattedTime(): string {
-  const now = new Date();
-  return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export function makeDoseLogKey(
+  dateKey: string,
+  medicineId: string,
+  scheduledTime: string
+): string {
+  return `${dateKey}__${medicineId}__${scheduledTime}`;
 }
-
-export function getCurrentTimeSlot(): TimeSlot {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'morning';
-  if (hour < 17) return 'afternoon';
-  return 'night';
-}
-
-export const SLOT_ORDER: Record<TimeSlot, number> = {
-  morning: 0,
-  afternoon: 1,
-  night: 2,
-};
