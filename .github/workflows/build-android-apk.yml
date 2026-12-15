@@ -34,10 +34,28 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build MediCare Android APK
-        working-directory: android
+      - name: Generate Release Signing Keystore
         run: |
-          if ! gradle :app:assembleDebug --no-daemon > build.log 2>&1; then
+          keytool -genkeypair -v \
+            -keystore /tmp/medicare-release.jks \
+            -storetype PKCS12 \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -alias medicare \
+            -storepass "MediCareRelease2026!" \
+            -keypass "MediCareRelease2026!" \
+            -dname "CN=MediCare Companion, OU=HealthCare, O=MediCare Companion, L=Hyderabad, S=Telangana, C=IN"
+
+      - name: Build Signed Release APK
+        working-directory: android
+        env:
+          MEDICARE_KEYSTORE_PATH: /tmp/medicare-release.jks
+          MEDICARE_KEYSTORE_PASS: MediCareRelease2026!
+          MEDICARE_KEY_ALIAS: medicare
+          MEDICARE_KEY_PASS: MediCareRelease2026!
+        run: |
+          if ! gradle :app:assembleRelease --no-daemon > build.log 2>&1; then
             tail -n 60 build.log
             ERR=$(awk '/FAILURE:/{flag=1} flag' build.log | head -n 12 | tr '\n' ' ')
             if [ -z "$ERR" ]; then
@@ -49,7 +67,7 @@ jobs:
           tail -n 20 build.log
 
       - name: Prepare MediCare-Companion.apk
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk MediCare-Companion.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk MediCare-Companion.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -57,13 +75,14 @@ jobs:
           name: MediCare-Companion-APK
           path: MediCare-Companion.apk
 
-      - name: Publish Latest APK to GitHub Releases
+      - name: Publish Latest Release APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: MediCare Companion Android App (Automatic SIM SMS)
+          name: MediCare Companion Android App v1.0.1 (Release APK — Automatic SIM SMS)
           body: |
-            Install `MediCare-Companion.apk` on the patient's Android phone and tap **Allow** on the SMS permission prompt once.
-            When a medicine is not marked **TAKEN** within 5 minutes, MediCare Companion automatically sends an SMS directly from the phone's SIM card to the registered family contact — no Twilio, no servers, no button taps needed.
+            Clean release-signed `MediCare-Companion.apk` for Android.
+            Because this is a personal app downloaded directly from GitHub (outside Google Play Store), tap **Download anyway** in Chrome and **More details → Install anyway** if Google Play Protect asks.
+            After opening, tap **Allow** on the SMS permission prompt once for 0-tap automatic SIM SMS alerts.
           make_latest: true
           files: MediCare-Companion.apk
