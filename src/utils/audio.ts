@@ -12,6 +12,64 @@ declare global {
   }
 }
 
+export interface VoiceModelOption {
+  id: string;
+  label: string;
+  lang: string;
+  source: 'preset' | 'native' | 'browser';
+}
+
+export const BUILTIN_INDIAN_VOICE_PROFILES: Record<Language, VoiceModelOption[]> = {
+  te: [
+    {
+      id: 'preset:te-in-female',
+      label: 'Indian Telugu — Female Natural (te-IN • Shruti / Google)',
+      lang: 'te-IN',
+      source: 'preset',
+    },
+    {
+      id: 'preset:te-in-male',
+      label: 'Indian Telugu — Male Calm Clear (te-IN • Mohan / Google)',
+      lang: 'te-IN',
+      source: 'preset',
+    },
+    {
+      id: 'preset:te-in-elder',
+      label: 'Indian Telugu — Extra Clear & Gentle (te-IN)',
+      lang: 'te-IN',
+      source: 'preset',
+    },
+  ],
+  hi: [
+    {
+      id: 'preset:hi-in-female',
+      label: 'Indian Hindi — Female Natural (hi-IN • Swara / Google)',
+      lang: 'hi-IN',
+      source: 'preset',
+    },
+    {
+      id: 'preset:hi-in-male',
+      label: 'Indian Hindi — Male Calm Clear (hi-IN • Madhur / Google)',
+      lang: 'hi-IN',
+      source: 'preset',
+    },
+  ],
+  en: [
+    {
+      id: 'preset:en-in-female',
+      label: 'Indian English — Female Natural (en-IN • Neerja / Veena)',
+      lang: 'en-IN',
+      source: 'preset',
+    },
+    {
+      id: 'preset:en-in-male',
+      label: 'Indian English — Male Calm Clear (en-IN • Prabhat / Rishi)',
+      lang: 'en-IN',
+      source: 'preset',
+    },
+  ],
+};
+
 function clearPendingSpeechCallback(): void {
   if (pendingSpeechTimeoutId !== null) {
     window.clearTimeout(pendingSpeechTimeoutId);
@@ -69,7 +127,7 @@ export function playGentleChime(): void {
   if (!ctx) return;
 
   const now = ctx.currentTime;
-  const notes = [523.25, 659.25, 783.99, 1046.5]; // Clear warm ascending alarm chime
+  const notes = [523.25, 659.25, 783.99, 1046.5];
 
   notes.forEach((freq, idx) => {
     const osc = ctx.createOscillator();
@@ -93,7 +151,7 @@ export function playSuccessChime(): void {
   const ctx = getAudioContext();
   if (!ctx) return;
   const now = ctx.currentTime;
-  const notes = [587.33, 880]; // D5 -> A5
+  const notes = [587.33, 880];
   notes.forEach((freq, idx) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -214,12 +272,110 @@ export function getVoicesForLanguage(
     .map((item) => item.v);
 }
 
+/**
+ * Returns unified Voice Model options for English, Indian Telugu (te-IN), and Hindi (hi-IN):
+ * always includes the built-in Indian voice profiles PLUS all detected native Android TTS
+ * and browser voices on the user's device.
+ */
+export function getVoiceModelOptions(language: Language): VoiceModelOption[] {
+  const results: VoiceModelOption[] = [...BUILTIN_INDIAN_VOICE_PROFILES[language]];
+  const seenIds = new Set<string>(results.map((r) => r.id));
+
+  // 1. Native Android TTS voices (when running inside CAREPLUSE Android APK)
+  if (typeof window !== 'undefined' && window.AndroidMediCare?.getNativeVoices) {
+    try {
+      const raw = window.AndroidMediCare.getNativeVoices(language);
+      const parsed = JSON.parse(raw) as { id: string; label: string; lang: string }[];
+      if (Array.isArray(parsed)) {
+        parsed.forEach((v) => {
+          if (v?.id && !seenIds.has(v.id)) {
+            seenIds.add(v.id);
+            results.push({
+              id: v.id,
+              label: v.label || v.id,
+              lang: v.lang || LANGUAGE_META[language].speechLang,
+              source: 'native',
+            });
+          }
+        });
+      }
+    } catch {
+      // ignore malformed native voice list
+    }
+  }
+
+  // 2. Browser Web Speech voices (Chrome, Edge, Safari)
+  const browserVoices = getVoicesForLanguage(language);
+  browserVoices.forEach((v) => {
+    if (!seenIds.has(v.voiceURI)) {
+      seenIds.add(v.voiceURI);
+      results.push({
+        id: v.voiceURI,
+        label: `${v.name} (${v.lang})`,
+        lang: v.lang,
+        source: 'browser',
+      });
+    }
+  });
+
+  return results;
+}
+
+function resolveBrowserVoiceForPreset(
+  language: Language,
+  presetId: string
+): SpeechSynthesisVoice | null {
+  const ranked = getVoicesForLanguage(language);
+  if (ranked.length === 0) return null;
+
+  const isMalePreset = presetId.includes('-male');
+  const isFemalePreset = presetId.includes('-female') || presetId.includes('-elder');
+
+  if (isMalePreset) {
+    const male = ranked.find((v) => {
+      const n = v.name.toLowerCase();
+      return (
+        n.includes('mohan') ||
+        n.includes('madhur') ||
+        n.includes('prabhat') ||
+        n.includes('rishi') ||
+        n.includes('male') ||
+        n.includes('tem')
+      );
+    });
+    if (male) return male;
+  }
+
+  if (isFemalePreset) {
+    const female = ranked.find((v) => {
+      const n = v.name.toLowerCase();
+      return (
+        n.includes('shruti') ||
+        n.includes('vani') ||
+        n.includes('geeta') ||
+        n.includes('swara') ||
+        n.includes('lekha') ||
+        n.includes('neerja') ||
+        n.includes('veena') ||
+        n.includes('female') ||
+        n.includes('tef')
+      );
+    });
+    if (female) return female;
+  }
+
+  return ranked[0];
+}
+
 export function getBestVoice(
   language: Language,
   preferredURI?: string
 ): SpeechSynthesisVoice | null {
   const voices = refreshVoices();
   if (preferredURI) {
+    if (preferredURI.startsWith('preset:')) {
+      return resolveBrowserVoiceForPreset(language, preferredURI);
+    }
     const match = voices.find((v) => v.voiceURI === preferredURI);
     if (match) return match;
   }
@@ -236,6 +392,35 @@ function splitIntoClearPhrases(text: string): string[] {
   return parts.length > 0 ? parts : [clean];
 }
 
+function calibratePresetTone(
+  basePitch: number,
+  baseRate: number,
+  voiceURI?: string
+): { pitch: number; rate: number } {
+  if (!voiceURI || !voiceURI.startsWith('preset:')) {
+    return { pitch: basePitch, rate: baseRate };
+  }
+  if (voiceURI.includes('-male')) {
+    return {
+      pitch: Math.max(0.85, basePitch - 0.08),
+      rate: Math.max(0.84, baseRate - 0.02),
+    };
+  }
+  if (voiceURI.includes('-elder')) {
+    return {
+      pitch: Math.min(1.12, basePitch + 0.02),
+      rate: Math.max(0.84, baseRate - 0.06),
+    };
+  }
+  if (voiceURI.includes('-female')) {
+    return {
+      pitch: Math.min(1.15, basePitch + 0.04),
+      rate: baseRate,
+    };
+  }
+  return { pitch: basePitch, rate: baseRate };
+}
+
 export function speakText(
   text: string,
   language: Language,
@@ -249,8 +434,13 @@ export function speakText(
   clearPendingSpeechCallback();
 
   const defaultRate = language === 'en' ? 0.93 : 0.96;
-  const rate = Math.min(1.15, Math.max(0.78, options.rate ?? defaultRate));
-  const pitch = Math.min(1.2, Math.max(0.85, options.pitch ?? 1.0));
+  const baseRate = Math.min(1.15, Math.max(0.78, options.rate ?? defaultRate));
+  const basePitch = Math.min(1.2, Math.max(0.85, options.pitch ?? 1.0));
+  const { pitch, rate } = calibratePresetTone(
+    basePitch,
+    baseRate,
+    options.voiceURI
+  );
   const cleanText = text.replace(/[()[\]"]/g, ' ').replace(/\s+/g, ' ').trim();
 
   let doneCalled = false;
@@ -262,19 +452,22 @@ export function speakText(
   };
 
   // 1. Prefer Native Android TextToSpeech when running inside the CAREPLUSE Android App!
-  //    (Android WebView's browser speechSynthesis is often silent/unsupported, whereas
-  //    native Android TextToSpeech speaks loud & clear in English, Telugu, and Hindi.)
   const nativeBridge = window.AndroidMediCare;
   if (nativeBridge?.speakNative) {
     try {
       window.__onNativeSpeechDone = fireDoneOnce;
       const estimatedMs = Math.max(4500, Math.min(16000, cleanText.length * 95));
       pendingSpeechTimeoutId = window.setTimeout(fireDoneOnce, estimatedMs);
-      const started = nativeBridge.speakNative(cleanText, language, pitch, rate);
+      const started = nativeBridge.speakNative(
+        cleanText,
+        language,
+        pitch,
+        rate,
+        options.voiceURI || ''
+      );
       if (started) {
         return;
       }
-      // If native TTS wasn't ready yet, fall through to Web Speech or fireDoneOnce
       clearPendingSpeechCallback();
     } catch {
       clearPendingSpeechCallback();
@@ -293,7 +486,6 @@ export function speakText(
     const selectedVoice = getBestVoice(language, options.voiceURI);
     const phrases = splitIntoClearPhrases(cleanText);
 
-    // Safety timer in case a browser never fires onend
     const fallbackMs = Math.max(5000, Math.min(18000, cleanText.length * 105));
     pendingSpeechTimeoutId = window.setTimeout(fireDoneOnce, fallbackMs);
 
