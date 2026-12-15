@@ -19,56 +19,32 @@ export interface VoiceModelOption {
   source: 'preset' | 'native' | 'browser';
 }
 
-export const BUILTIN_INDIAN_VOICE_PROFILES: Record<Language, VoiceModelOption[]> = {
-  te: [
-    {
-      id: 'preset:te-in-female',
-      label: 'Indian Telugu — Female Natural (te-IN • Shruti / Google)',
-      lang: 'te-IN',
-      source: 'preset',
-    },
-    {
-      id: 'preset:te-in-male',
-      label: 'Indian Telugu — Male Calm Clear (te-IN • Mohan / Google)',
-      lang: 'te-IN',
-      source: 'preset',
-    },
-    {
-      id: 'preset:te-in-elder',
-      label: 'Indian Telugu — Extra Clear & Gentle (te-IN)',
-      lang: 'te-IN',
-      source: 'preset',
-    },
-  ],
-  hi: [
-    {
-      id: 'preset:hi-in-female',
-      label: 'Indian Hindi — Female Natural (hi-IN • Swara / Google)',
-      lang: 'hi-IN',
-      source: 'preset',
-    },
-    {
-      id: 'preset:hi-in-male',
-      label: 'Indian Hindi — Male Calm Clear (hi-IN • Madhur / Google)',
-      lang: 'hi-IN',
-      source: 'preset',
-    },
-  ],
-  en: [
-    {
-      id: 'preset:en-in-female',
-      label: 'Indian English — Female Natural (en-IN • Neerja / Veena)',
-      lang: 'en-IN',
-      source: 'preset',
-    },
-    {
-      id: 'preset:en-in-male',
-      label: 'Indian English — Male Calm Clear (en-IN • Prabhat / Rishi)',
-      lang: 'en-IN',
-      source: 'preset',
-    },
-  ],
-};
+export const BUILTIN_ENGLISH_VOICE_MODELS: VoiceModelOption[] = [
+  {
+    id: 'preset:en-in-female',
+    label: 'Indian English — Female Natural (Neerja / Veena • en-IN)',
+    lang: 'en-IN',
+    source: 'preset',
+  },
+  {
+    id: 'preset:en-in-male',
+    label: 'Indian English — Male Calm Clear (Prabhat / Rishi • en-IN)',
+    lang: 'en-IN',
+    source: 'preset',
+  },
+  {
+    id: 'preset:en-in-elder',
+    label: 'English — Extra Clear & Gentle (Senior Friendly • en-IN)',
+    lang: 'en-IN',
+    source: 'preset',
+  },
+  {
+    id: 'preset:en-warm-female',
+    label: 'English — Warm Clear Voice (Standard)',
+    lang: 'en-US',
+    source: 'preset',
+  },
+];
 
 function clearPendingSpeechCallback(): void {
   if (pendingSpeechTimeoutId !== null) {
@@ -273,18 +249,20 @@ export function getVoicesForLanguage(
 }
 
 /**
- * Returns unified Voice Model options for English, Indian Telugu (te-IN), and Hindi (hi-IN):
- * always includes the built-in Indian voice profiles PLUS all detected native Android TTS
- * and browser voices on the user's device.
+ * Returns English Voice Model options for both mobile (Android APK / mobile browsers)
+ * and laptops: always includes the built-in English voice models PLUS all detected
+ * native Android TTS and browser English voices on the user's device.
  */
 export function getVoiceModelOptions(language: Language): VoiceModelOption[] {
-  const results: VoiceModelOption[] = [...BUILTIN_INDIAN_VOICE_PROFILES[language]];
+  if (language !== 'en') return [];
+
+  const results: VoiceModelOption[] = [...BUILTIN_ENGLISH_VOICE_MODELS];
   const seenIds = new Set<string>(results.map((r) => r.id));
 
-  // 1. Native Android TTS voices (when running inside CAREPLUSE Android APK)
+  // 1. Native Android TTS English voices (when running inside CAREPLUSE Android APK)
   if (typeof window !== 'undefined' && window.AndroidMediCare?.getNativeVoices) {
     try {
-      const raw = window.AndroidMediCare.getNativeVoices(language);
+      const raw = window.AndroidMediCare.getNativeVoices('en');
       const parsed = JSON.parse(raw) as { id: string; label: string; lang: string }[];
       if (Array.isArray(parsed)) {
         parsed.forEach((v) => {
@@ -293,7 +271,7 @@ export function getVoiceModelOptions(language: Language): VoiceModelOption[] {
             results.push({
               id: v.id,
               label: v.label || v.id,
-              lang: v.lang || LANGUAGE_META[language].speechLang,
+              lang: v.lang || 'en-IN',
               source: 'native',
             });
           }
@@ -304,8 +282,8 @@ export function getVoiceModelOptions(language: Language): VoiceModelOption[] {
     }
   }
 
-  // 2. Browser Web Speech voices (Chrome, Edge, Safari)
-  const browserVoices = getVoicesForLanguage(language);
+  // 2. Browser Web Speech English voices (Chrome, Edge, Safari on mobile & laptop)
+  const browserVoices = getVoicesForLanguage('en');
   browserVoices.forEach((v) => {
     if (!seenIds.has(v.voiceURI)) {
       seenIds.add(v.voiceURI);

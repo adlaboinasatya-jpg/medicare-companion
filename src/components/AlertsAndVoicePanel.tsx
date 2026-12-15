@@ -68,7 +68,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
   onResolveAlert,
 }) => {
   const [voiceModels, setVoiceModels] = useState<VoiceModelOption[]>(() =>
-    getVoiceModelOptions(voiceSettings.language)
+    getVoiceModelOptions('en')
   );
   const [testingAuto, setTestingAuto] = useState(false);
   const [lastTestResult, setLastTestResult] = useState<AutoSmsResult | null>(null);
@@ -83,9 +83,9 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
     !inAndroidApp;
 
   useEffect(() => {
-    const sync = () => setVoiceModels(getVoiceModelOptions(voiceSettings.language));
+    const sync = () => setVoiceModels(getVoiceModelOptions('en'));
     sync();
-    // Re-sync briefly after mount so Android native TTS & browser voices finish loading
+    // Re-sync briefly after mount so Android native TTS & mobile/desktop browser voices finish loading
     const t1 = window.setTimeout(sync, 600);
     const t2 = window.setTimeout(sync, 1800);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -100,7 +100,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [voiceSettings.language]);
+  }, []);
 
   const lowStockMeds = medicines.filter((med) =>
     med.kind === 'syrup'
@@ -513,44 +513,34 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-xs font-extrabold text-[#334E55]">
-                  {voiceSettings.language === 'te'
-                    ? 'Indian Telugu Voice Model (తెలుగు • te-IN)'
-                    : voiceSettings.language === 'hi'
-                    ? 'Indian Hindi Voice Model (हिन्दी • hi-IN)'
-                    : 'Indian English Voice Model (en-IN)'}
-                </label>
-                <select
-                  value={
-                    voiceSettings.preferredVoiceURI[voiceSettings.language] ?? ''
-                  }
-                  onChange={(e) =>
-                    onUpdateVoiceSettings({
-                      preferredVoiceURI: {
-                        ...voiceSettings.preferredVoiceURI,
-                        [voiceSettings.language]: e.target.value || undefined,
-                      },
-                    })
-                  }
-                  className="w-full rounded-xl border border-[#CBD9DC] bg-[#F8FBFB] px-3 py-2.5 text-xs font-bold text-[#102427] focus:border-[#0B5D60] focus:bg-white focus:outline-none"
-                >
-                  <option value="">
-                    Auto (Best Indian {LANGUAGE_META[voiceSettings.language].label} Voice •{' '}
-                    {LANGUAGE_META[voiceSettings.language].speechLang})
-                  </option>
-                  {voiceModels.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.label}
+              {voiceSettings.language === 'en' && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-extrabold text-[#334E55]">
+                    English Voice Model (Mobile &amp; Laptop)
+                  </label>
+                  <select
+                    value={voiceSettings.preferredVoiceURI.en ?? ''}
+                    onChange={(e) =>
+                      onUpdateVoiceSettings({
+                        preferredVoiceURI: {
+                          ...voiceSettings.preferredVoiceURI,
+                          en: e.target.value || undefined,
+                        },
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#CBD9DC] bg-[#F8FBFB] px-3 py-2.5 text-xs font-bold text-[#102427] focus:border-[#0B5D60] focus:bg-white focus:outline-none"
+                  >
+                    <option value="">
+                      Auto (Best Natural English Voice • en-IN)
                     </option>
-                  ))}
-                </select>
-                {voiceSettings.language === 'te' && (
-                  <p className="mt-1.5 text-[11px] font-semibold text-[#526D73]">
-                    Includes Indian Telugu (te-IN) Female, Male &amp; Extra-Clear models plus any installed Android/Google Telugu voices.
-                  </p>
-                )}
-              </div>
+                    {voiceModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <div className="flex justify-between text-xs font-extrabold text-[#334E55]">
