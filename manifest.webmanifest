@@ -1,0 +1,26 @@
+{
+  "name": "MediCare Companion — Medicine Alarm & Care App",
+  "short_name": "MediCare",
+  "description": "Smart medication alarm, sheet refill reminder, multilingual voice assistant (English, Telugu, Hindi), and real-time SMS/WhatsApp family alerts.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FBF9F5",
+  "theme_color": "#0D7377",
+  "categories": ["medical", "health", "lifestyle"],
+  "icons": [
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
