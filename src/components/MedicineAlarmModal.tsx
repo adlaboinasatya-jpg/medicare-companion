@@ -4,9 +4,7 @@ import {
   CheckCircle2,
   Droplets,
   FastForward,
-  MessageCircle,
   MessageSquare,
-  PhoneCall,
   Pill,
   ShieldAlert,
   Volume2,
@@ -25,11 +23,7 @@ import {
   MEAL_TIMING_LABELS,
   UI_STRINGS,
 } from '../data/translations';
-import {
-  buildSmsHref,
-  buildTelHref,
-  buildWhatsAppHref,
-} from '../utils/phone';
+import { buildSmsHref } from '../utils/phone';
 import { formatCountdown, formatTime12h } from '../utils/time';
 
 interface MedicineAlarmModalProps {
@@ -247,7 +241,7 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
                     <span className="font-mono text-base tabular-nums text-[#B45309]">
                       {formatCountdown(secondsRemaining)}
                     </span>
-                    , SMS &amp; WhatsApp alert goes to {primaryFamily.name}
+                    , automatic SMS goes to {primaryFamily.name}
                   </span>
                 </div>
 
@@ -277,16 +271,16 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
                 <div className="flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-extrabold text-[#991B1B]">
-                      5 Minutes Passed — Family Alert ({primaryFamily.name})
+                      5 Minutes Passed — SMS Alert to {primaryFamily.name} ({primaryFamily.phone})
                     </p>
                     {expiredAlert?.autoStatus === 'sending' && (
                       <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E]">
-                        Auto-Sending SMS &amp; WhatsApp...
+                        Sending Automatic SMS...
                       </span>
                     )}
                     {expiredAlert?.autoStatus === 'sent' && (
                       <span className="rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#166534]">
-                        Auto-Sent Successfully (0 Taps)
+                        Automatic SMS Sent (0 Taps)
                       </span>
                     )}
                   </div>
@@ -294,84 +288,47 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
                     &ldquo;{expiredAlert?.message}&rdquo;
                   </p>
 
-                  {expiredAlert?.autoStatus === 'sent' && (
-                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-extrabold text-[#166534]">
-                      {expiredAlert.autoSmsDelivered && (
-                        <span className="rounded-lg bg-[#DCFCE7] px-2 py-1">
-                          Auto SMS Sent
-                        </span>
-                      )}
-                      {expiredAlert.autoWhatsappDelivered && (
-                        <span className="rounded-lg bg-[#DCFCE7] px-2 py-1">
-                          Auto WhatsApp Sent
-                        </span>
-                      )}
-                      {expiredAlert.autoVoiceCallPlaced && (
-                        <span className="rounded-lg bg-[#DCFCE7] px-2 py-1">
-                          Auto Phone Call Placed
-                        </span>
-                      )}
-                    </div>
+                  {expiredAlert?.autoStatus === 'sent' && expiredAlert.autoStatusNote && (
+                    <p className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#DCFCE7] px-2.5 py-1 text-[11px] font-extrabold text-[#166534]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{expiredAlert.autoStatusNote}</span>
+                    </p>
                   )}
 
                   {expiredAlert?.autoStatus === 'not_configured' && (
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-2 text-[11px] font-bold text-[#7F1D1D]">
                       <span>
-                        Enable 0-tap automatic SMS, WhatsApp &amp; Phone Call delivery in Alerts &amp; Voice.
+                        Install the MediCare Android App (APK) to send this SMS automatically via SIM with 0 taps.
                       </span>
                       <button
                         type="button"
                         onClick={onOpenAutoSetup}
                         className="rounded-lg bg-[#0B5D60] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#084648] cursor-pointer"
                       >
-                        Connect Auto-Send
+                        Get Android APK
                       </button>
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Backup Direct SMS, WhatsApp & Call Controls */}
-              <div className="grid gap-2 sm:grid-cols-3">
+              {/* Direct SMS Fallback (only needed if opened in regular web browser) */}
+              {expiredAlert?.autoStatus !== 'sent' && (
                 <a
                   href={buildSmsHref(primaryFamily.phone, expiredAlert?.message)}
                   onClick={() =>
                     expiredAlert && onMarkAlertChannelOpened(expiredAlert.id, 'sms')
                   }
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0D7377] px-3 py-3 text-xs font-extrabold text-white shadow-xs hover:bg-[#084C52]"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5D60] px-4 py-3 text-sm font-extrabold text-white shadow-xs hover:bg-[#084648]"
                 >
                   <MessageSquare className="h-4 w-4" />
                   <span>
-                    {expiredAlert?.smsOpened ? 'SMS Opened ✓' : 'Send SMS Alert'}
+                    {expiredAlert?.smsOpened
+                      ? `SMS Opened (${primaryFamily.name})`
+                      : `Send SMS to ${primaryFamily.name}`}
                   </span>
                 </a>
-
-                <a
-                  href={buildWhatsAppHref(primaryFamily.phone, expiredAlert?.message)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() =>
-                    expiredAlert &&
-                    onMarkAlertChannelOpened(expiredAlert.id, 'whatsapp')
-                  }
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-3 py-3 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D]"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>
-                    {expiredAlert?.whatsappOpened
-                      ? 'WhatsApp Opened ✓'
-                      : 'Send WhatsApp Alert'}
-                  </span>
-                </a>
-
-                <a
-                  href={buildTelHref(primaryFamily.phone)}
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#1E293B] px-3 py-3 text-xs font-extrabold text-white shadow-xs hover:bg-[#0F172A]"
-                >
-                  <PhoneCall className="h-4 w-4" />
-                  <span>Call {primaryFamily.name.split(' ')[0]}</span>
-                </a>
-              </div>
+              )}
             </div>
           )}
         </div>

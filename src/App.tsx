@@ -36,7 +36,10 @@ import {
   stopSpeaking,
 } from './utils/audio';
 import { buildMissedMedicineMessage } from './utils/phone';
-import { dispatchAutomaticFamilyAlert } from './utils/multiServerClient';
+import {
+  dispatchAutomaticSms,
+  isRunningInAndroidApp,
+} from './utils/multiServerClient';
 import {
   DEFAULT_AUTO_ALERT_CONFIG,
   DEFAULT_VOICE_SETTINGS,
@@ -323,12 +326,9 @@ export function App() {
       scheduledTime12h: formatTime12h(activeAlarm.scheduledTime),
     });
 
-    const isAutoConfigured =
-      autoAlertConfig.enabled &&
-      Boolean(
-        (autoAlertConfig.primaryServerUrl.trim() && autoAlertConfig.apiKey.trim()) ||
-          autoAlertConfig.webhookUrl.trim()
-      );
+    const canAutoSendSms =
+      isRunningInAndroidApp() ||
+      (autoAlertConfig.enabled && Boolean(autoAlertConfig.webhookUrl.trim()));
 
     const alertId = `alert-${Date.now()}`;
     const newAlert: MissedMedicineAlert = {
@@ -343,7 +343,7 @@ export function App() {
       message: alertMsg,
       smsOpened: false,
       whatsappOpened: false,
-      autoStatus: isAutoConfigured ? 'sending' : 'not_configured',
+      autoStatus: canAutoSendSms ? 'sending' : 'not_configured',
       resolved: false,
     };
 
@@ -361,14 +361,14 @@ export function App() {
       },
     }));
 
-    if (isAutoConfigured) {
+    if (canAutoSendSms) {
       showToast(
-        `Auto-Sending SMS & WhatsApp to ${primaryFamily.name}...`,
-        `5 minutes passed for ${activeAlarmMed.name}. Sending automatically without any button tap.`,
+        `Sending Automatic SMS to ${primaryFamily.name}...`,
+        `5 minutes passed for ${activeAlarmMed.name}. Delivering SMS automatically.`,
         'alert'
       );
 
-      dispatchAutomaticFamilyAlert(autoAlertConfig, {
+      dispatchAutomaticSms(autoAlertConfig, {
         patientName: profile.patientName,
         patientPhone: profile.patientPhone,
         familyName: primaryFamily.name,
@@ -377,32 +377,27 @@ export function App() {
         doseLabel,
         scheduledTime: formatTime12h(activeAlarm.scheduledTime),
         message: alertMsg,
-        includeVoiceCall: autoAlertConfig.autoPlaceVoiceCall,
       }).then((res) => {
-        const deliveredAny =
-          res.smsDelivered || res.whatsappDelivered || res.webhookDelivered;
         setMissedAlerts((prev) =>
           prev.map((a) =>
             a.id === alertId
               ? {
                   ...a,
-                  autoStatus: deliveredAny ? 'sent' : 'failed',
+                  autoStatus: res.smsDelivered ? 'sent' : 'failed',
                   autoSmsDelivered: res.smsDelivered,
-                  autoWhatsappDelivered: res.whatsappDelivered,
-                  autoVoiceCallPlaced: res.voiceCallPlaced,
-                  autoStatusNote: deliveredAny
-                    ? res.serverUsed
-                      ? `Delivered via ${res.serverUsed}`
-                      : 'Delivered automatically via connected webhook'
-                    : res.error || 'Could not reach auto-send gateway.',
+                  autoStatusNote: res.smsDelivered
+                    ? res.via === 'android_sim'
+                      ? 'Automatic SMS sent directly via phone SIM card'
+                      : 'Automatic SMS sent via connected webhook'
+                    : res.error || 'Could not send automatic SMS.',
                 }
               : a
           )
         );
-        if (deliveredAny) {
+        if (res.smsDelivered) {
           showToast(
-            `Auto-Sent to ${primaryFamily.name}!`,
-            `SMS & WhatsApp missed-medicine alert delivered automatically.`,
+            `Automatic SMS Sent to ${primaryFamily.name}!`,
+            `Delivered missed-medicine SMS for ${activeAlarmMed.name} with zero taps.`,
             'success'
           );
         }
@@ -410,7 +405,7 @@ export function App() {
     } else {
       showToast(
         `5-Min Missed Alert: ${activeAlarmMed.name}`,
-        `Connect Auto-Send Gateway in Alerts tab for 0-tap automatic SMS & WhatsApp, or tap Send below.`,
+        `Install the MediCare Android App (APK) in Alerts tab for 0-tap automatic SIM SMS, or tap Send SMS.`,
         'alert'
       );
     }
@@ -842,7 +837,7 @@ export function App() {
                   : '1 Tablet',
                 scheduledTime12h: formatCurrentTimeShort(),
               });
-              const res = await dispatchAutomaticFamilyAlert(autoAlertConfig, {
+              const res = await dispatchAutomaticSms(autoAlertConfig, {
                 patientName: profile.patientName,
                 patientPhone: profile.patientPhone,
                 familyName: primaryFamily.name,
@@ -853,18 +848,17 @@ export function App() {
                   : '1 Tablet',
                 scheduledTime: formatCurrentTimeShort(),
                 message: testMsg,
-                includeVoiceCall: autoAlertConfig.autoPlaceVoiceCall,
               });
-              if (res.smsDelivered || res.whatsappDelivered || res.webhookDelivered) {
+              if (res.smsDelivered) {
                 showToast(
-                  'Test Auto-Alert Sent!',
-                  `Automatically delivered to ${primaryFamily.name} (${primaryFamily.phone}) with 0 patient taps.`,
+                  'Automatic SMS Sent!',
+                  `Delivered directly to ${primaryFamily.name} (${primaryFamily.phone}) without pressing Send.`,
                   'success'
                 );
               } else {
                 showToast(
-                  'Auto-Send Test Failed',
-                  res.error || 'Check your server URL / webhook URL and API key.',
+                  'Auto SMS Not Sent',
+                  res.error || 'Install the Android APK or enter an SMS webhook URL.',
                   'alert'
                 );
               }

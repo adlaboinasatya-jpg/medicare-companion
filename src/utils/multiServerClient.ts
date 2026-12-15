@@ -1,7 +1,19 @@
 import { AutoAlertConfig } from '../types';
 import { sanitizePhoneForTel } from './phone';
 
-export interface AutoDispatchPayload {
+export interface AndroidMediCareBridge {
+  isAutoSmsReady?: () => boolean;
+  requestSmsPermission?: () => void;
+  sendAutoSms?: (phone: string, message: string) => string;
+}
+
+declare global {
+  interface Window {
+    AndroidMediCare?: AndroidMediCareBridge;
+  }
+}
+
+export interface AutoSmsPayload {
   patientName: string;
   patientPhone: string;
   familyName: string;
@@ -10,34 +22,35 @@ export interface AutoDispatchPayload {
   doseLabel: string;
   scheduledTime: string;
   message: string;
-  includeVoiceCall: boolean;
 }
 
-export interface AutoDispatchResult {
+export interface AutoSmsResult {
   smsDelivered: boolean;
-  whatsappDelivered: boolean;
-  voiceCallPlaced: boolean;
-  webhookDelivered: boolean;
-  serverUsed?: string;
+  via?: 'android_sim' | 'webhook';
   error?: string;
 }
 
-function isSafeHttpsEndpoint(url: string): boolean {
-  const trimmed = url.trim();
-  if (!trimmed) return false;
+export function isRunningInAndroidApp(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.AndroidMediCare?.sendAutoSms);
+}
+
+export function isAndroidAutoSmsGranted(): boolean {
   try {
-    const parsed = new URL(trimmed);
-    return (
-      parsed.protocol === 'https:' ||
-      (parsed.protocol === 'http:' &&
-        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
-    );
+    return Boolean(window.AndroidMediCare?.isAutoSmsReady?.());
   } catch {
     return false;
   }
 }
 
-function normalizeE164(phone: string): string {
+export function requestAndroidSmsPermission(): void {
+  try {
+    window.AndroidMediCare?.requestSmsPermission?.();
+  } catch {
+    // ignore outside Android wrapper
+  }
+}
+
+function normalizePhone(phone: string): string {
   const clean = sanitizePhoneForTel(phone);
   if (clean.startsWith('+')) return clean;
   const digits = clean.replace(/\D/g, '');
@@ -47,84 +60,56 @@ function normalizeE164(phone: string): string {
   return digits ? `+${digits}` : '';
 }
 
-/**
- * Automatically dispatches real SMS, WhatsApp, and optional Voice Call in the
- * background when 5 minutes pass without pressing TAKEN — zero patient taps required.
- *
- * Uses multi-server failover (Primary Server -> Backup Server) + optional Webhook
- * (Zapier / Make / n8n / IFTTT) for maximum reliability.
- */
-export async function dispatchAutomaticFamilyAlert(
-  config: AutoAlertConfig,
-  payload: AutoDispatchPayload
-): Promise<AutoDispatchResult> {
-  const result: AutoDispatchResult = {
-    smsDelivered: false,
-    whatsappDelivered: false,
-    voiceCallPlaced: false,
-    webhookDelivered: false,
-  };
+function isSafeHttpsUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
-  if (!config.enabled) {
-    return result;
+/**
+ * Automatically sends a real SMS to the family contact with ZERO taps by the patient:
+ *  1. Inside the MediCare Android App (APK): sends immediately via the phone's SIM card (SmsManager).
+ *  2. In any web browser (optional): sends via a configured HTTPS SMS Webhook if provided.
+ */
+export async function dispatchAutomaticSms(
+  config: AutoAlertConfig,
+  payload: AutoSmsPayload
+): Promise<AutoSmsResult> {
+  const e164FamilyPhone = normalizePhone(payload.familyPhone);
+  if (!e164FamilyPhone) {
+    return { smsDelivered: false, error: 'Invalid family phone number.' };
   }
 
-  const e164FamilyPhone = normalizeE164(payload.familyPhone);
-  const gatewayUrls = [config.primaryServerUrl, config.backupServerUrl]
-    .map((u) => (u || '').trim().replace(/\/+$/, ''))
-    .filter(isSafeHttpsEndpoint);
-
-  // 1. Try Multi-Server Hardened Alert Gateway (Primary -> Backup automatic failover)
-  if (gatewayUrls.length > 0 && config.apiKey.trim()) {
-    for (const baseUrl of gatewayUrls) {
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 7000);
-      try {
-        const resp = await fetch(`${baseUrl}/api/v1/alerts/missed-dose`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-API-Key': config.apiKey.trim(),
-          },
-          body: JSON.stringify({
-            familyPhone: e164FamilyPhone,
-            patientName: payload.patientName,
-            medicineName: payload.medicineName,
-            doseLabel: payload.doseLabel,
-            scheduledTime: payload.scheduledTime,
-            message: payload.message,
-            includeVoiceCall: payload.includeVoiceCall,
-          }),
-          signal: controller.signal,
-        });
-        window.clearTimeout(timeoutId);
-
-        if (resp.ok) {
-          const data = (await resp.json().catch(() => ({}))) as {
-            channels?: {
-              sms?: { delivered?: boolean };
-              whatsapp?: { delivered?: boolean };
-              voiceCall?: { delivered?: boolean };
-            };
-          };
-          result.smsDelivered = Boolean(data.channels?.sms?.delivered);
-          result.whatsappDelivered = Boolean(data.channels?.whatsapp?.delivered);
-          result.voiceCallPlaced = Boolean(data.channels?.voiceCall?.delivered);
-          result.serverUsed = baseUrl;
-          break;
-        } else {
-          result.error = `Server responded with HTTP ${resp.status}`;
-        }
-      } catch {
-        window.clearTimeout(timeoutId);
-        result.error = 'Could not reach primary server — failed over to backup.';
+  // 1. Native Android SIM Automatic SMS (Zero servers, zero Twilio, zero taps!)
+  if (typeof window !== 'undefined' && window.AndroidMediCare?.sendAutoSms) {
+    try {
+      const status = window.AndroidMediCare.sendAutoSms(
+        e164FamilyPhone,
+        payload.message
+      );
+      if (status === 'OK') {
+        return { smsDelivered: true, via: 'android_sim' };
       }
+      return {
+        smsDelivered: false,
+        error:
+          status === 'ERR:NO_PERMISSION'
+            ? 'SMS permission not granted. Tap Allow SMS Permission in Alerts.'
+            : `Android SIM SMS error (${status}).`,
+      };
+    } catch {
+      return { smsDelivered: false, error: 'Could not send SIM SMS.' };
     }
   }
 
-  // 2. Also fire optional Automation Webhook (Make / Zapier / n8n / IFTTT) for zero-touch SMS & WhatsApp
+  // 2. Optional HTTPS SMS Webhook fallback for web browsers
   const webhookUrl = (config.webhookUrl || '').trim();
-  if (isSafeHttpsEndpoint(webhookUrl)) {
+  if (config.enabled && isSafeHttpsUrl(webhookUrl)) {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 7000);
     try {
@@ -134,32 +119,26 @@ export async function dispatchAutomaticFamilyAlert(
         body: JSON.stringify({
           event: 'missed_medicine_5min',
           patientName: payload.patientName,
-          patientPhone: normalizeE164(payload.patientPhone),
           familyName: payload.familyName,
           familyPhone: e164FamilyPhone,
           medicineName: payload.medicineName,
           doseLabel: payload.doseLabel,
           scheduledTime: payload.scheduledTime,
           message: payload.message,
-          includeVoiceCall: payload.includeVoiceCall,
           timestamp: new Date().toISOString(),
         }),
         signal: controller.signal,
       });
       window.clearTimeout(timeoutId);
       if (resp.ok) {
-        result.webhookDelivered = true;
-        result.smsDelivered = true;
-        result.whatsappDelivered = true;
-        result.error = undefined;
+        return { smsDelivered: true, via: 'webhook' };
       }
+      return { smsDelivered: false, error: `Webhook returned HTTP ${resp.status}.` };
     } catch {
       window.clearTimeout(timeoutId);
-      if (!result.serverUsed) {
-        result.error = 'Could not reach configured webhook URL.';
-      }
+      return { smsDelivered: false, error: 'Could not reach SMS webhook URL.' };
     }
   }
 
-  return result;
+  return { smsDelivered: false };
 }

@@ -1,0 +1,54 @@
+name: Build & Release MediCare Android APK (Auto-SMS)
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build MediCare Android APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Prepare MediCare-Companion.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MediCare-Companion.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediCare-Companion-APK
+          path: MediCare-Companion.apk
+
+      - name: Publish Latest APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: MediCare Companion Android App (Automatic SIM SMS)
+          body: |
+            Install `MediCare-Companion.apk` on the patient's Android phone and tap **Allow** on the SMS permission prompt once.
+            When a medicine is not marked **TAKEN** within 5 minutes, MediCare Companion automatically sends an SMS directly from the phone's SIM card to the registered family contact — no Twilio, no servers, no button taps needed.
+          make_latest: true
+          files: MediCare-Companion.apk

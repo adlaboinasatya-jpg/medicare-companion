@@ -242,7 +242,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         </div>
       </section>
 
-      {/* URGENT: 5-MINUTE MISSED MEDICINE ALERTS */}
+      {/* URGENT: 5-MINUTE MISSED MEDICINE SMS ALERTS */}
       {unresolvedAlerts.length > 0 && (
         <section className="space-y-3 rounded-3xl border-2 border-[#DC2626] bg-[#FEF2F2] p-5 shadow-md shadow-[#DC2626]/10">
           <div className="flex items-center gap-3 text-[#991B1B]">
@@ -251,10 +251,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </div>
             <div>
               <h3 className="text-base font-extrabold sm:text-lg">
-                5-Minute Missed Medicine Alert — Notify {primaryFamily.name}
+                5-Minute Missed Medicine SMS Alert — {primaryFamily.name}
               </h3>
               <p className="text-xs font-semibold text-[#7F1D1D]">
-                Send to {primaryFamily.phone} via both SMS and WhatsApp
+                Registered family contact: {primaryFamily.phone}
               </p>
             </div>
           </div>
@@ -269,42 +269,37 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                   <span className="text-sm font-extrabold text-[#991B1B]">
                     Missed: {alert.medicineName} ({alert.doseLabel})
                   </span>
-                  <span className="rounded-full bg-[#FEE2E2] px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-[#B91C1C]">
-                    {formatTime12h(alert.scheduledTime)}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {alert.autoStatus === 'sent' && (
+                      <span className="rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#166534]">
+                        Auto SMS Sent
+                      </span>
+                    )}
+                    <span className="rounded-full bg-[#FEE2E2] px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-[#B91C1C]">
+                      {formatTime12h(alert.scheduledTime)}
+                    </span>
+                  </div>
                 </div>
                 <p className="mt-2 rounded-xl bg-[#FEF2F2] p-3 text-xs font-semibold text-[#7F1D1D]">
                   &ldquo;{alert.message}&rdquo;
                 </p>
 
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <a
-                    href={buildSmsHref(primaryFamily.phone, alert.message)}
-                    onClick={() => onMarkAlertChannelOpened(alert.id, 'sms')}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-[#0B5D60] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#084648] sm:text-sm"
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                    <span>
-                      {alert.smsOpened
-                        ? `SMS Opened (${primaryFamily.name})`
-                        : `Send SMS to ${primaryFamily.name}`}
-                    </span>
-                  </a>
-                  <a
-                    href={buildWhatsAppHref(primaryFamily.phone, alert.message)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => onMarkAlertChannelOpened(alert.id, 'whatsapp')}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-[#16A34A] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#15803D] sm:text-sm"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    <span>
-                      {alert.whatsappOpened
-                        ? `WhatsApp Opened (${primaryFamily.name})`
-                        : `Send WhatsApp to ${primaryFamily.name}`}
-                    </span>
-                  </a>
-                </div>
+                {alert.autoStatus !== 'sent' && (
+                  <div className="mt-3">
+                    <a
+                      href={buildSmsHref(primaryFamily.phone, alert.message)}
+                      onClick={() => onMarkAlertChannelOpened(alert.id, 'sms')}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5D60] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#084648] sm:text-sm"
+                    >
+                      <MessageSquare className="h-4 w-4" />
+                      <span>
+                        {alert.smsOpened
+                          ? `SMS Opened (${primaryFamily.name})`
+                          : `Send SMS to ${primaryFamily.name}`}
+                      </span>
+                    </a>
+                  </div>
+                )}
               </div>
             ))}
           </div>
