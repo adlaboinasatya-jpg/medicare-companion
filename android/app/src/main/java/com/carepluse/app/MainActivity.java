@@ -1,4 +1,4 @@
-package com.dosevani.app;
+package com.carepluse.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -72,7 +72,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         // Bridge exposes both Automatic SIM SMS and Native Multilingual Text-to-Speech
-        webView.addJavascriptInterface(new DoseVaniBridge(), "AndroidMediCare");
+        webView.addJavascriptInterface(new CarePluseBridge(), "AndroidMediCare");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -202,7 +202,7 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    private class DoseVaniBridge {
+    private class CarePluseBridge {
         @JavascriptInterface
         public boolean isAutoSmsReady() {
             return hasSmsPermission();
@@ -241,7 +241,7 @@ public class MainActivity extends AppCompatActivity {
                 textToSpeech.setPitch(safePitch);
                 textToSpeech.setSpeechRate(safeRate);
 
-                String uttId = "dosevani_" + System.currentTimeMillis();
+                String uttId = "carepluse_" + System.currentTimeMillis();
                 Bundle params = new Bundle();
                 params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
                 int speakCode = textToSpeech.speak(

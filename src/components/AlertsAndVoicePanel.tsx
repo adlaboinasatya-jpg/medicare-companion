@@ -33,7 +33,7 @@ import { buildRefillReminderMessage, buildSmsHref } from '../utils/phone';
 import { formatTime12h } from '../utils/time';
 
 const ANDROID_APK_DOWNLOAD_URL =
-  'https://github.com/adlaboinasatya-jpg/medicare-companion/releases/latest/download/DoseVani.apk';
+  'https://github.com/adlaboinasatya-jpg/medicare-companion/releases/latest/download/CAREPLUSE.apk';
 
 interface AlertsAndVoicePanelProps {
   profile: PatientProfile;
@@ -152,7 +152,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
                 <div>
                   <p className="text-sm font-extrabold text-[#14532D]">
                     {androidPermissionGranted
-                      ? 'DoseVani Android App Ready — Automatic SIM SMS & Native Voice Active!'
+                      ? 'CAREPLUSE Android App Ready — Automatic SIM SMS & Native Voice Active!'
                       : 'Allow SMS Permission Once for Automatic Sending'}
                   </p>
                   <p className="text-xs font-semibold text-[#166534]">
@@ -196,7 +196,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-[#102427]">
-                    Install the DoseVani Android App (APK) for Automatic SIM SMS &amp; Voice
+                    Install the CAREPLUSE Android App (APK) for Automatic SIM SMS &amp; Voice
                   </h3>
                   <p className="mt-1 text-xs font-semibold leading-relaxed text-[#4B646B]">
                     Chrome &amp; Safari browsers block websites from sending silent SMS. Install our Android APK on the patient&rsquo;s phone, tap <strong>Allow SMS</strong> once, and 5-minute missed medicine SMS alerts will deliver automatically from the phone&rsquo;s SIM card — <strong>no Twilio, no servers, no pressing Send</strong>.
@@ -211,7 +211,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
                 className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#15803D] to-[#16A34A] px-5 py-3.5 text-sm font-extrabold text-white shadow-md shadow-[#16A34A]/20 transition hover:brightness-105"
               >
                 <Download className="h-4 w-4" />
-                <span>Download DoseVani App (APK)</span>
+                <span>Download CAREPLUSE App (APK)</span>
               </a>
             </div>
           )}

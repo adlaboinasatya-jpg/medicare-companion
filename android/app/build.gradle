@@ -3,25 +3,25 @@ plugins {
 }
 
 android {
-    namespace 'com.dosevani.app'
+    namespace 'com.carepluse.app'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.dosevani.app"
+        applicationId "com.carepluse.app"
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName "1.1.0"
+        versionCode 4
+        versionName "1.2.0"
     }
 
     signingConfigs {
         release {
-            def ksPath = System.getenv("DOSEVANI_KEYSTORE_PATH")
+            def ksPath = System.getenv("CAREPLUSE_KEYSTORE_PATH")
             if (ksPath != null && new File(ksPath).exists()) {
                 storeFile file(ksPath)
-                storePassword System.getenv("DOSEVANI_KEYSTORE_PASS")
-                keyAlias System.getenv("DOSEVANI_KEY_ALIAS")
-                keyPassword System.getenv("DOSEVANI_KEY_PASS")
+                storePassword System.getenv("CAREPLUSE_KEYSTORE_PASS")
+                keyAlias System.getenv("CAREPLUSE_KEY_ALIAS")
+                keyPassword System.getenv("CAREPLUSE_KEY_PASS")
             }
         }
     }
@@ -30,7 +30,7 @@ android {
         release {
             minifyEnabled false
             debuggable false
-            def ksPath = System.getenv("DOSEVANI_KEYSTORE_PATH")
+            def ksPath = System.getenv("CAREPLUSE_KEYSTORE_PATH")
             if (ksPath != null && new File(ksPath).exists()) {
                 signingConfig signingConfigs.release
             }

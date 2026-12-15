@@ -154,8 +154,8 @@ export const ContactsPanel: React.FC<ContactsPanelProps> = ({
     setAddingFam(false);
   };
 
-  const patientCheckMsg = `Hi ${profile.patientName}, checking in from DoseVani about your medicines.`;
-  const familyHelpMsg = `Hello, this is ${profile.patientName} via DoseVani. Please give me a call when you can.`;
+  const patientCheckMsg = `Hi ${profile.patientName}, checking in from CAREPLUSE about your medicines.`;
+  const familyHelpMsg = `Hello, this is ${profile.patientName} via CAREPLUSE. Please give me a call when you can.`;
 
   return (
     <section className="card-elevated overflow-hidden rounded-[1.75rem] border border-white/80">

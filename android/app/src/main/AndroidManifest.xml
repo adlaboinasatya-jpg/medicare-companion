@@ -15,9 +15,9 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="DoseVani"
+        android:label="CAREPLUSE"
         android:supportsRtl="true"
-        android:theme="@style/Theme.DoseVani"
+        android:theme="@style/Theme.CarePluse"
         android:usesCleartextTraffic="false">
 
         <activity

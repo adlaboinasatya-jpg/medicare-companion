@@ -61,7 +61,8 @@ import { ContactsPanel } from './components/ContactsPanel';
 import { AlertsAndVoicePanel } from './components/AlertsAndVoicePanel';
 import { MedicineAlarmModal } from './components/MedicineAlarmModal';
 
-const STORAGE_KEY = 'dosevani-app-v1';
+const STORAGE_KEY = 'carepluse-app-v1';
+const PREV_STORAGE_KEY = 'dosevani-app-v1';
 const LEGACY_STORAGE_KEY = 'medicare-companion-app-v3';
 const FIVE_MINUTES_SECONDS = 5 * 60; // Exact 5 minutes (300 seconds)
 
@@ -80,6 +81,7 @@ function loadAppState(): PersistedAppState {
   try {
     const raw =
       localStorage.getItem(STORAGE_KEY) ||
+      localStorage.getItem(PREV_STORAGE_KEY) ||
       localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) {
       return {
@@ -421,7 +423,7 @@ export function App() {
     } else {
       showToast(
         `5-Min Missed Alert: ${activeAlarmMed.name}`,
-        `Install the DoseVani Android App (APK) in Alerts tab for 0-tap automatic SIM SMS, or tap Send SMS.`,
+        `Install the CAREPLUSE Android App (APK) in Alerts tab for 0-tap automatic SIM SMS, or tap Send SMS.`,
         'alert'
       );
     }
@@ -646,7 +648,7 @@ export function App() {
             <AppLogo size="sm" />
             <div className="min-w-0">
               <h1 className="truncate text-base font-extrabold tracking-tight text-[#063B3F] sm:text-lg">
-                DoseVani
+                CAREPLUSE
               </h1>
               <p className="truncate text-[11px] font-semibold text-[#526D73]">
                 {profile.patientName} • {ui.appTagline}

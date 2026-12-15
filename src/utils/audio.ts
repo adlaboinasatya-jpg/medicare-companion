@@ -261,7 +261,7 @@ export function speakText(
     options.onDone?.();
   };
 
-  // 1. Prefer Native Android TextToSpeech when running inside the DoseVani Android App!
+  // 1. Prefer Native Android TextToSpeech when running inside the CAREPLUSE Android App!
   //    (Android WebView's browser speechSynthesis is often silent/unsupported, whereas
   //    native Android TextToSpeech speaks loud & clear in English, Telugu, and Hindi.)
   const nativeBridge = window.AndroidMediCare;

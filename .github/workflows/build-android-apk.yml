@@ -1,4 +1,4 @@
-name: Build & Release DoseVani Android APK (Voice + Auto-SMS)
+name: Build & Release CAREPLUSE Android APK (Voice + Auto-SMS)
 
 on:
   push:
@@ -37,23 +37,23 @@ jobs:
       - name: Generate Release Signing Keystore
         run: |
           keytool -genkeypair -v \
-            -keystore /tmp/dosevani-release.jks \
+            -keystore /tmp/carepluse-release.jks \
             -storetype PKCS12 \
             -keyalg RSA \
             -keysize 2048 \
             -validity 10000 \
-            -alias dosevani \
-            -storepass "DoseVaniRelease2026!" \
-            -keypass "DoseVaniRelease2026!" \
-            -dname "CN=DoseVani, OU=HealthCare, O=DoseVani, L=Hyderabad, S=Telangana, C=IN"
+            -alias carepluse \
+            -storepass "CarePluseRelease2026!" \
+            -keypass "CarePluseRelease2026!" \
+            -dname "CN=CAREPLUSE, OU=HealthCare, O=CAREPLUSE, L=Hyderabad, S=Telangana, C=IN"
 
-      - name: Build Signed DoseVani Release APK
+      - name: Build Signed CAREPLUSE Release APK
         working-directory: android
         env:
-          DOSEVANI_KEYSTORE_PATH: /tmp/dosevani-release.jks
-          DOSEVANI_KEYSTORE_PASS: DoseVaniRelease2026!
-          DOSEVANI_KEY_ALIAS: dosevani
-          DOSEVANI_KEY_PASS: DoseVaniRelease2026!
+          CAREPLUSE_KEYSTORE_PATH: /tmp/carepluse-release.jks
+          CAREPLUSE_KEYSTORE_PASS: CarePluseRelease2026!
+          CAREPLUSE_KEY_ALIAS: carepluse
+          CAREPLUSE_KEY_PASS: CarePluseRelease2026!
         run: |
           if ! gradle :app:assembleRelease --no-daemon > build.log 2>&1; then
             tail -n 60 build.log
@@ -66,23 +66,23 @@ jobs:
           fi
           tail -n 20 build.log
 
-      - name: Prepare DoseVani.apk
-        run: cp android/app/build/outputs/apk/release/app-release.apk DoseVani.apk
+      - name: Prepare CAREPLUSE.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk CAREPLUSE.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DoseVani-APK
-          path: DoseVani.apk
+          name: CAREPLUSE-APK
+          path: CAREPLUSE.apk
 
-      - name: Publish Latest DoseVani Release APK
+      - name: Publish Latest CAREPLUSE Release APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: DoseVani Android App v1.1.0 (Voice-First Alarm + Automatic SIM SMS)
+          name: CAREPLUSE Android App v1.2.0 (Voice-First Alarm + Automatic SIM SMS)
           body: |
-            Clean release-signed `DoseVani.apk` for Android.
+            Clean release-signed `CAREPLUSE.apk` for Android.
             - Speaks the medicine name and exact quantity clearly first (English, Telugu, Hindi) using native Android Text-to-Speech, then starts the alarm chime.
             - Automatically sends a real SMS via the phone's SIM card to the registered family contact if not marked **TAKEN** within 5 minutes.
           make_latest: true
-          files: DoseVani.apk
+          files: CAREPLUSE.apk

@@ -93,7 +93,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   Personal Medicine Care App
                 </span>
                 <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                  DoseVani
+                  CAREPLUSE
                 </h1>
                 <p className="text-xs font-medium text-white/80 sm:text-sm">
                   {ui.appTagline}
