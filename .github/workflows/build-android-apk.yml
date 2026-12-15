@@ -24,6 +24,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Android SDK & Accept Licenses
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -31,7 +36,14 @@ jobs:
 
       - name: Build MediCare Android APK
         working-directory: android
-        run: gradle :app:assembleDebug --no-daemon
+        run: |
+          if ! gradle :app:assembleDebug --no-daemon --stacktrace > build.log 2>&1; then
+            tail -n 60 build.log
+            ERR=$(grep -E "FAILURE:|What went wrong:|> |error:" build.log | head -n 10 | tr '\n' ' ')
+            echo "::error::Gradle failed: $ERR"
+            exit 1
+          fi
+          tail -n 20 build.log
 
       - name: Prepare MediCare-Companion.apk
         run: cp android/app/build/outputs/apk/debug/app-debug.apk MediCare-Companion.apk
