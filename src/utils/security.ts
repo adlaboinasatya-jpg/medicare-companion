@@ -1,4 +1,5 @@
 import {
+  AutoAlertConfig,
   DoseLog,
   FamilyContact,
   Language,
@@ -79,6 +80,7 @@ export interface ValidatedAppState {
   doseLogs: Record<string, DoseLog>;
   missedAlerts: MissedMedicineAlert[];
   voiceSettings: VoiceSettings;
+  autoAlertConfig: AutoAlertConfig;
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -87,6 +89,15 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   rate: 0.95,
   autoSpeak: true,
   preferredVoiceURI: {},
+};
+
+export const DEFAULT_AUTO_ALERT_CONFIG: AutoAlertConfig = {
+  enabled: false,
+  primaryServerUrl: '',
+  backupServerUrl: '',
+  apiKey: '',
+  webhookUrl: '',
+  autoPlaceVoiceCall: true,
 };
 
 /**
@@ -100,6 +111,7 @@ export function validatePersistedState(raw: unknown): ValidatedAppState {
     doseLogs: {},
     missedAlerts: [],
     voiceSettings: DEFAULT_VOICE_SETTINGS,
+    autoAlertConfig: DEFAULT_AUTO_ALERT_CONFIG,
   };
 
   if (!raw || typeof raw !== 'object') return fallback;
@@ -223,6 +235,16 @@ export function validatePersistedState(raw: unknown): ValidatedAppState {
       message: sanitizeText(a.message, 320),
       smsOpened: Boolean(a.smsOpened),
       whatsappOpened: Boolean(a.whatsappOpened),
+      autoStatus: (a.autoStatus === 'sending' ||
+      a.autoStatus === 'sent' ||
+      a.autoStatus === 'not_configured' ||
+      a.autoStatus === 'failed'
+        ? a.autoStatus
+        : 'idle') as MissedMedicineAlert['autoStatus'],
+      autoSmsDelivered: Boolean(a.autoSmsDelivered),
+      autoWhatsappDelivered: Boolean(a.autoWhatsappDelivered),
+      autoVoiceCallPlaced: Boolean(a.autoVoiceCallPlaced),
+      autoStatusNote: sanitizeText(a.autoStatusNote, 160) || undefined,
       resolved: Boolean(a.resolved),
     }))
     .filter((a) => Boolean(a.medicineName && a.message))
@@ -250,5 +272,27 @@ export function validatePersistedState(raw: unknown): ValidatedAppState {
         : {},
   };
 
-  return { profile, medicines, doseLogs, missedAlerts, voiceSettings };
+  // 6. Validate AutoAlertConfig
+  const ac =
+    data.autoAlertConfig && typeof data.autoAlertConfig === 'object'
+      ? (data.autoAlertConfig as Record<string, unknown>)
+      : {};
+  const autoAlertConfig: AutoAlertConfig = {
+    enabled: Boolean(ac.enabled),
+    primaryServerUrl: sanitizeText(ac.primaryServerUrl, 200),
+    backupServerUrl: sanitizeText(ac.backupServerUrl, 200),
+    apiKey: sanitizeText(ac.apiKey, 160),
+    webhookUrl: sanitizeText(ac.webhookUrl, 260),
+    autoPlaceVoiceCall:
+      typeof ac.autoPlaceVoiceCall === 'boolean' ? ac.autoPlaceVoiceCall : true,
+  };
+
+  return {
+    profile,
+    medicines,
+    doseLogs,
+    missedAlerts,
+    voiceSettings,
+    autoAlertConfig,
+  };
 }

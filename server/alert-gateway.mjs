@@ -1,8 +1,12 @@
 /**
- * MediCare Companion — Multi-Server Hardened Alert Gateway (Optional Backend)
+ * MediCare Companion — Multi-Server Automatic Alert Gateway
  *
- * Designed for horizontally scaled multi-server / multi-region deployments
- * (e.g. Primary + Secondary regions behind a load balancer).
+ * Automatically sends REAL SMS, REAL WhatsApp messages, and optional automated
+ * Voice Phone Calls to the registered family member contact when a patient does
+ * not press TAKEN within 5 minutes — with ZERO button presses by the patient.
+ *
+ * Deploy to 2+ independent server regions (e.g. Render + Railway / Fly.io) for
+ * zero-crash multi-server failover.
  *
  * Security controls:
  *  - Strong 256-bit API key verification using crypto.timingSafeEqual
@@ -10,8 +14,7 @@
  *  - Optional HMAC-SHA256 request signing + replay window check
  *  - Per-IP sliding-window rate limiting
  *  - Strict CORS origin allowlist & security response headers
- *  - Strict request body size limit & phone/message validation
- *  - /health endpoint for load-balancer auto-failover
+ *  - Strict E.164 phone validation & bounded JSON payload size
  */
 
 import http from 'node:http';
@@ -34,7 +37,7 @@ const API_KEYS = [
 const HMAC_SECRET = process.env.ALERT_HMAC_SECRET || '';
 const RATE_LIMIT_MAX = Number(process.env.RATE_LIMIT_MAX || 30);
 const RATE_LIMIT_WINDOW_MS = Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000);
-const MAX_BODY_BYTES = 8 * 1024; // 8 KB strict cap
+const MAX_BODY_BYTES = 8 * 1024;
 
 const ipBuckets = new Map();
 
@@ -111,14 +114,23 @@ function isValidE164(phone) {
   return typeof phone === 'string' && /^\+[1-9]\d{6,14}$/.test(phone.trim());
 }
 
-async function dispatchTwilio(channel, toPhone, message) {
+function escapeXml(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+async function dispatchTwilioMessage(channel, toPhone, message) {
   const sid = process.env.TWILIO_ACCOUNT_SID;
   const token = process.env.TWILIO_AUTH_TOKEN;
   const fromSms = process.env.TWILIO_SMS_FROM;
   const fromWa = process.env.TWILIO_WHATSAPP_FROM;
 
   if (!sid || !token) {
-    return { delivered: false, reason: 'provider_not_configured' };
+    return { delivered: false, reason: 'twilio_not_configured' };
   }
 
   const from = channel === 'whatsapp' ? fromWa : fromSms;
@@ -132,6 +144,71 @@ async function dispatchTwilio(channel, toPhone, message) {
 
   const resp = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: form.toString(),
+    }
+  );
+
+  return { delivered: resp.ok, status: resp.status };
+}
+
+async function dispatchMetaWhatsApp(toPhone, message) {
+  const token = process.env.META_WHATSAPP_TOKEN;
+  const phoneNumberId = process.env.META_WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneNumberId) {
+    return { delivered: false, reason: 'meta_whatsapp_not_configured' };
+  }
+
+  const toDigits = toPhone.replace(/\D/g, '');
+  const resp = await fetch(
+    `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to: toDigits,
+        type: 'text',
+        text: { body: message },
+      }),
+    }
+  );
+
+  return { delivered: resp.ok, status: resp.status };
+}
+
+async function dispatchTwilioVoiceCall(toPhone, message) {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  const fromVoice = process.env.TWILIO_VOICE_FROM || process.env.TWILIO_SMS_FROM;
+
+  if (!sid || !token || !fromVoice) {
+    return { delivered: false, reason: 'voice_not_configured' };
+  }
+
+  const twiml = `<Response><Say voice="Polly.Aditi" language="en-IN">${escapeXml(
+    message
+  )}</Say><Pause length="1"/><Say voice="Polly.Aditi" language="en-IN">Repeating alert. ${escapeXml(
+    message
+  )}</Say></Response>`;
+
+  const form = new URLSearchParams({
+    From: fromVoice,
+    To: toPhone,
+    Twiml: twiml,
+  });
+  const auth = Buffer.from(`${sid}:${token}`).toString('base64');
+
+  const resp = await fetch(
+    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Calls.json`,
     {
       method: 'POST',
       headers: {
@@ -159,12 +236,15 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Multi-server load-balancer health probe
   if (req.method === 'GET' && req.url === '/health') {
     sendJson(
       res,
       200,
-      { status: 'ok', region: SERVER_REGION, uptimeSeconds: Math.floor(process.uptime()) },
+      {
+        status: 'ok',
+        region: SERVER_REGION,
+        uptimeSeconds: Math.floor(process.uptime()),
+      },
       origin
     );
     return;
@@ -186,7 +266,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Read bounded request body
   let rawBody = '';
   let byteCount = 0;
   try {
@@ -227,6 +306,7 @@ const server = http.createServer(async (req, res) => {
     typeof body.message === 'string'
       ? body.message.replace(/[<>]/g, '').trim().slice(0, 320)
       : '';
+  const includeVoiceCall = Boolean(body.includeVoiceCall);
 
   if (!isValidE164(familyPhone) || message.length < 10) {
     sendJson(
@@ -238,10 +318,22 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const [smsResult, whatsappResult] = await Promise.all([
-    dispatchTwilio('sms', familyPhone, message),
-    dispatchTwilio('whatsapp', familyPhone, message),
+  // Automatic parallel delivery: SMS + WhatsApp (Twilio or Meta fallback) + optional Phone Call
+  const [smsResult, twilioWa, voiceResult] = await Promise.all([
+    dispatchTwilioMessage('sms', familyPhone, message),
+    dispatchTwilioMessage('whatsapp', familyPhone, message),
+    includeVoiceCall
+      ? dispatchTwilioVoiceCall(familyPhone, message)
+      : Promise.resolve({ delivered: false, reason: 'disabled' }),
   ]);
+
+  let whatsappResult = twilioWa;
+  if (!whatsappResult.delivered) {
+    const metaWa = await dispatchMetaWhatsApp(familyPhone, message);
+    if (metaWa.delivered) {
+      whatsappResult = metaWa;
+    }
+  }
 
   sendJson(
     res,
@@ -249,7 +341,11 @@ const server = http.createServer(async (req, res) => {
     {
       ok: true,
       region: SERVER_REGION,
-      channels: { sms: smsResult, whatsapp: whatsappResult },
+      channels: {
+        sms: smsResult,
+        whatsapp: whatsappResult,
+        voiceCall: voiceResult,
+      },
     },
     origin
   );

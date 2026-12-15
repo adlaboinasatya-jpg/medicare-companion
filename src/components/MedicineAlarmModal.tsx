@@ -45,6 +45,7 @@ interface MedicineAlarmModalProps {
   onReplayVoice: (lang?: Language) => void;
   onPressTaken: () => void;
   onFastTestExpiry: () => void;
+  onOpenAutoSetup: () => void;
   onMarkAlertChannelOpened: (alertId: string, channel: 'sms' | 'whatsapp') => void;
   onDismiss: () => void;
 }
@@ -62,6 +63,7 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
   onReplayVoice,
   onPressTaken,
   onFastTestExpiry,
+  onOpenAutoSetup,
   onMarkAlertChannelOpened,
   onDismiss,
 }) => {
@@ -272,17 +274,64 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
             <div className="space-y-3">
               <div className="flex items-start gap-2.5">
                 <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0 text-[#DC2626]" />
-                <div>
-                  <p className="text-sm font-extrabold text-[#991B1B]">
-                    5 Minutes Passed — Send Alert to {primaryFamily.name} ({primaryFamily.phone})
-                  </p>
+                <div className="flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-extrabold text-[#991B1B]">
+                      5 Minutes Passed — Family Alert ({primaryFamily.name})
+                    </p>
+                    {expiredAlert?.autoStatus === 'sending' && (
+                      <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+                        Auto-Sending SMS &amp; WhatsApp...
+                      </span>
+                    )}
+                    {expiredAlert?.autoStatus === 'sent' && (
+                      <span className="rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#166534]">
+                        Auto-Sent Successfully (0 Taps)
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-1 rounded-xl bg-white p-2.5 text-xs font-bold text-[#7F1D1D] ring-1 ring-[#FCA5A5]">
                     &ldquo;{expiredAlert?.message}&rdquo;
                   </p>
+
+                  {expiredAlert?.autoStatus === 'sent' && (
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-extrabold text-[#166534]">
+                      {expiredAlert.autoSmsDelivered && (
+                        <span className="rounded-lg bg-[#DCFCE7] px-2 py-1">
+                          Auto SMS Sent
+                        </span>
+                      )}
+                      {expiredAlert.autoWhatsappDelivered && (
+                        <span className="rounded-lg bg-[#DCFCE7] px-2 py-1">
+                          Auto WhatsApp Sent
+                        </span>
+                      )}
+                      {expiredAlert.autoVoiceCallPlaced && (
+                        <span className="rounded-lg bg-[#DCFCE7] px-2 py-1">
+                          Auto Phone Call Placed
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {expiredAlert?.autoStatus === 'not_configured' && (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-2 text-[11px] font-bold text-[#7F1D1D]">
+                      <span>
+                        Enable 0-tap automatic SMS, WhatsApp &amp; Phone Call delivery in Alerts &amp; Voice.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenAutoSetup}
+                        className="rounded-lg bg-[#0B5D60] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#084648] cursor-pointer"
+                      >
+                        Connect Auto-Send
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* BOTH SMS AND WHATSAPP BUTTONS + CALL FAMILY */}
+              {/* Backup Direct SMS, WhatsApp & Call Controls */}
               <div className="grid gap-2 sm:grid-cols-3">
                 <a
                   href={buildSmsHref(primaryFamily.phone, expiredAlert?.message)}

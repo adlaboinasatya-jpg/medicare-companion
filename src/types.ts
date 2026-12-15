@@ -67,7 +67,21 @@ export interface MissedMedicineAlert {
   message: string;
   smsOpened: boolean;
   whatsappOpened: boolean;
+  autoStatus?: 'idle' | 'sending' | 'sent' | 'not_configured' | 'failed';
+  autoSmsDelivered?: boolean;
+  autoWhatsappDelivered?: boolean;
+  autoVoiceCallPlaced?: boolean;
+  autoStatusNote?: string;
   resolved: boolean;
+}
+
+export interface AutoAlertConfig {
+  enabled: boolean;
+  primaryServerUrl: string;
+  backupServerUrl: string;
+  apiKey: string;
+  webhookUrl: string;
+  autoPlaceVoiceCall: boolean;
 }
 
 export interface VoiceSettings {

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   ActiveAlarm,
+  AutoAlertConfig,
   DoseLog,
   FamilyContact,
   Language,
@@ -35,7 +36,9 @@ import {
   stopSpeaking,
 } from './utils/audio';
 import { buildMissedMedicineMessage } from './utils/phone';
+import { dispatchAutomaticFamilyAlert } from './utils/multiServerClient';
 import {
+  DEFAULT_AUTO_ALERT_CONFIG,
   DEFAULT_VOICE_SETTINGS,
   sanitizeText,
   validatePersistedState,
@@ -66,6 +69,7 @@ interface PersistedAppState {
   doseLogs: Record<string, DoseLog>;
   missedAlerts: MissedMedicineAlert[];
   voiceSettings: VoiceSettings;
+  autoAlertConfig: AutoAlertConfig;
 }
 
 function loadAppState(): PersistedAppState {
@@ -78,6 +82,7 @@ function loadAppState(): PersistedAppState {
         doseLogs: {},
         missedAlerts: [],
         voiceSettings: DEFAULT_VOICE_SETTINGS,
+        autoAlertConfig: DEFAULT_AUTO_ALERT_CONFIG,
       };
     }
     return validatePersistedState(JSON.parse(raw));
@@ -88,6 +93,7 @@ function loadAppState(): PersistedAppState {
       doseLogs: {},
       missedAlerts: [],
       voiceSettings: DEFAULT_VOICE_SETTINGS,
+      autoAlertConfig: DEFAULT_AUTO_ALERT_CONFIG,
     };
   }
 }
@@ -115,6 +121,9 @@ export function App() {
   );
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(
     initial.voiceSettings
+  );
+  const [autoAlertConfig, setAutoAlertConfig] = useState<AutoAlertConfig>(
+    initial.autoAlertConfig
   );
 
   const [activeTab, setActiveTab] = useState<AppTab>('schedule');
@@ -166,12 +175,13 @@ export function App() {
         doseLogs,
         missedAlerts,
         voiceSettings,
+        autoAlertConfig,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
-  }, [profile, medicines, doseLogs, missedAlerts, voiceSettings]);
+  }, [profile, medicines, doseLogs, missedAlerts, voiceSettings, autoAlertConfig]);
 
   const primaryFamily: FamilyContact = useMemo(() => {
     if (!profile || profile.familyContacts.length === 0) {
@@ -313,8 +323,16 @@ export function App() {
       scheduledTime12h: formatTime12h(activeAlarm.scheduledTime),
     });
 
+    const isAutoConfigured =
+      autoAlertConfig.enabled &&
+      Boolean(
+        (autoAlertConfig.primaryServerUrl.trim() && autoAlertConfig.apiKey.trim()) ||
+          autoAlertConfig.webhookUrl.trim()
+      );
+
+    const alertId = `alert-${Date.now()}`;
     const newAlert: MissedMedicineAlert = {
-      id: `alert-${Date.now()}`,
+      id: alertId,
       doseLogKey: activeAlarm.doseLogKey,
       medicineId: activeAlarmMed.id,
       medicineName: activeAlarmMed.name,
@@ -325,11 +343,12 @@ export function App() {
       message: alertMsg,
       smsOpened: false,
       whatsappOpened: false,
+      autoStatus: isAutoConfigured ? 'sending' : 'not_configured',
       resolved: false,
     };
 
     setMissedAlerts((prev) => [newAlert, ...prev]);
-    setExpiredAlertId(newAlert.id);
+    setExpiredAlertId(alertId);
     setDoseLogs((prev) => ({
       ...prev,
       [activeAlarm.doseLogKey]: {
@@ -342,14 +361,63 @@ export function App() {
       },
     }));
 
-    showToast(
-      `5-Min Missed Alert: ${activeAlarmMed.name}`,
-      `Ready to send SMS & WhatsApp to ${primaryFamily.name} (${primaryFamily.phone}).`,
-      'alert'
-    );
+    if (isAutoConfigured) {
+      showToast(
+        `Auto-Sending SMS & WhatsApp to ${primaryFamily.name}...`,
+        `5 minutes passed for ${activeAlarmMed.name}. Sending automatically without any button tap.`,
+        'alert'
+      );
+
+      dispatchAutomaticFamilyAlert(autoAlertConfig, {
+        patientName: profile.patientName,
+        patientPhone: profile.patientPhone,
+        familyName: primaryFamily.name,
+        familyPhone: primaryFamily.phone,
+        medicineName: activeAlarmMed.name,
+        doseLabel,
+        scheduledTime: formatTime12h(activeAlarm.scheduledTime),
+        message: alertMsg,
+        includeVoiceCall: autoAlertConfig.autoPlaceVoiceCall,
+      }).then((res) => {
+        const deliveredAny =
+          res.smsDelivered || res.whatsappDelivered || res.webhookDelivered;
+        setMissedAlerts((prev) =>
+          prev.map((a) =>
+            a.id === alertId
+              ? {
+                  ...a,
+                  autoStatus: deliveredAny ? 'sent' : 'failed',
+                  autoSmsDelivered: res.smsDelivered,
+                  autoWhatsappDelivered: res.whatsappDelivered,
+                  autoVoiceCallPlaced: res.voiceCallPlaced,
+                  autoStatusNote: deliveredAny
+                    ? res.serverUsed
+                      ? `Delivered via ${res.serverUsed}`
+                      : 'Delivered automatically via connected webhook'
+                    : res.error || 'Could not reach auto-send gateway.',
+                }
+              : a
+          )
+        );
+        if (deliveredAny) {
+          showToast(
+            `Auto-Sent to ${primaryFamily.name}!`,
+            `SMS & WhatsApp missed-medicine alert delivered automatically.`,
+            'success'
+          );
+        }
+      });
+    } else {
+      showToast(
+        `5-Min Missed Alert: ${activeAlarmMed.name}`,
+        `Connect Auto-Send Gateway in Alerts tab for 0-tap automatic SMS & WhatsApp, or tap Send below.`,
+        'alert'
+      );
+    }
   }, [
     activeAlarm,
     activeAlarmMed,
+    autoAlertConfig,
     primaryFamily.name,
     primaryFamily.phone,
     profile,
@@ -758,9 +826,50 @@ export function App() {
             medicines={medicines}
             missedAlerts={missedAlerts}
             voiceSettings={voiceSettings}
+            autoAlertConfig={autoAlertConfig}
             onUpdateVoiceSettings={(partial) =>
               setVoiceSettings((prev) => ({ ...prev, ...partial }))
             }
+            onUpdateAutoAlertConfig={(partial) =>
+              setAutoAlertConfig((prev) => ({ ...prev, ...partial }))
+            }
+            onTestAutoSend={async () => {
+              const testMsg = buildMissedMedicineMessage({
+                patientName: profile.patientName,
+                medicineName: medicines[0]?.name || 'Test Medicine',
+                doseLabel: medicines[0]
+                  ? formatDoseLabel(medicines[0].kind, medicines[0].doseAmount, 'en')
+                  : '1 Tablet',
+                scheduledTime12h: formatCurrentTimeShort(),
+              });
+              const res = await dispatchAutomaticFamilyAlert(autoAlertConfig, {
+                patientName: profile.patientName,
+                patientPhone: profile.patientPhone,
+                familyName: primaryFamily.name,
+                familyPhone: primaryFamily.phone,
+                medicineName: medicines[0]?.name || 'Test Medicine',
+                doseLabel: medicines[0]
+                  ? formatDoseLabel(medicines[0].kind, medicines[0].doseAmount, 'en')
+                  : '1 Tablet',
+                scheduledTime: formatCurrentTimeShort(),
+                message: testMsg,
+                includeVoiceCall: autoAlertConfig.autoPlaceVoiceCall,
+              });
+              if (res.smsDelivered || res.whatsappDelivered || res.webhookDelivered) {
+                showToast(
+                  'Test Auto-Alert Sent!',
+                  `Automatically delivered to ${primaryFamily.name} (${primaryFamily.phone}) with 0 patient taps.`,
+                  'success'
+                );
+              } else {
+                showToast(
+                  'Auto-Send Test Failed',
+                  res.error || 'Check your server URL / webhook URL and API key.',
+                  'alert'
+                );
+              }
+              return res;
+            }}
             onTestVoice={handleTestVoiceSample}
             onRefillMedicine={handleRefillMedicine}
             onMarkAlertChannelOpened={(alertId, ch) =>
@@ -841,6 +950,13 @@ export function App() {
             handleMarkTaken(activeAlarmMed.id, activeAlarm.scheduledTime)
           }
           onFastTestExpiry={() => setSecondsRemaining(5)}
+          onOpenAutoSetup={() => {
+            stopRepeatingChime();
+            stopSpeaking();
+            setActiveAlarm(null);
+            setExpiredAlertId(null);
+            setActiveTab('alerts');
+          }}
           onMarkAlertChannelOpened={(alertId, ch) =>
             setMissedAlerts((prev) =>
               prev.map((a) =>
