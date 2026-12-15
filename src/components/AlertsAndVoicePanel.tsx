@@ -77,7 +77,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
       {/* LEFT: 5-MIN MISSED MEDICINE ALERTS & REFILL REMINDERS */}
       <div className="space-y-5 lg:col-span-7">
         {/* 5-Minute Missed Medicine Alerts */}
-        <section className="rounded-3xl border border-[#D4E4E6] bg-white p-5 shadow-xs sm:p-6">
+        <section className="card-elevated rounded-[1.75rem] border border-white/80 p-5 sm:p-6">
           <div className="mb-4 flex items-center gap-2.5">
             <ShieldAlert className="h-6 w-6 text-[#DC2626]" />
             <div>
@@ -164,7 +164,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
         </section>
 
         {/* Refill Reminders (Before Last 5 Tablets / Doses) */}
-        <section className="rounded-3xl border border-[#D4E4E6] bg-white p-5 shadow-xs sm:p-6">
+        <section className="card-elevated rounded-[1.75rem] border border-white/80 p-5 sm:p-6">
           <div className="mb-4 flex items-center gap-2.5">
             <AlertTriangle className="h-6 w-6 text-[#D97706]" />
             <div>
@@ -241,7 +241,7 @@ export const AlertsAndVoicePanel: React.FC<AlertsAndVoicePanelProps> = ({
 
       {/* RIGHT: CLEAR MULTILINGUAL VOICE & PITCH TUNER */}
       <div className="lg:col-span-5">
-        <section className="rounded-3xl border border-[#D4E4E6] bg-white p-5 shadow-xs sm:p-6">
+        <section className="card-elevated rounded-[1.75rem] border border-white/80 p-5 sm:p-6">
           <div className="mb-4 flex items-center gap-2.5">
             <Volume2 className="h-6 w-6 text-[#0D7377]" />
             <div>

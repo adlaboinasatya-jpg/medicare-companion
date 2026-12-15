@@ -332,7 +332,7 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
           <button
             type="button"
             onClick={onPressTaken}
-            className="flex w-full items-center justify-center gap-3 rounded-2xl bg-[#16A34A] px-6 py-5 text-2xl font-extrabold text-white shadow-lg transition hover:bg-[#15803D] active:scale-[0.98] animate-green-pulse cursor-pointer"
+            className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#15803D] to-[#16A34A] px-6 py-5 text-2xl font-extrabold text-white shadow-lg transition hover:brightness-105 active:scale-[0.98] animate-green-pulse cursor-pointer"
           >
             <CheckCircle2 className="h-9 w-9" />
             <span>{ui.takenButton}</span>

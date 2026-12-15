@@ -158,14 +158,17 @@ export const ContactsPanel: React.FC<ContactsPanelProps> = ({
   const familyHelpMsg = `Hello, this is ${profile.patientName} via MediCare Companion. Please give me a call when you can.`;
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-[#D4E4E6] bg-white shadow-xs">
-      <div className="border-b border-[#E0ECEC] bg-gradient-to-r from-[#084C52] to-[#0D7377] px-5 py-4 text-white sm:px-6 sm:py-5">
-        <h2 className="text-lg font-extrabold sm:text-xl">
-          Patient &amp; Family Contacts — Direct Phone, SMS &amp; WhatsApp
-        </h2>
-        <p className="mt-0.5 text-xs font-medium text-white/80 sm:text-sm">
-          Change contacts anytime. The Primary Family Contact automatically receives 5-minute missed-medicine SMS &amp; WhatsApp alerts.
-        </p>
+    <section className="card-elevated overflow-hidden rounded-[1.75rem] border border-white/80">
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#063B3F] via-[#0B5D60] to-[#0F766E] px-6 py-6 text-white sm:px-8">
+        <div className="pointer-events-none absolute -top-10 -right-10 h-44 w-44 rounded-full bg-[#2DD4BF]/20 blur-2xl" />
+        <div className="relative">
+          <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+            Patient &amp; Family Contacts — Direct Phone, SMS &amp; WhatsApp
+          </h2>
+          <p className="mt-1 text-xs font-medium text-white/80 sm:text-sm">
+            Change contacts anytime. The Primary Family Contact receives 5-minute missed-medicine alerts on both SMS &amp; WhatsApp.
+          </p>
+        </div>
       </div>
 
       {/* TWO-COLUMN LAYOUT: PATIENT CONTACT | FAMILY MEMBER CONTACT */}

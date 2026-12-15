@@ -557,15 +557,15 @@ export function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F7F8F7] pb-24 text-[#142426] md:pb-12">
-      {/* RESPONSIVE APP TOP BAR (MOBILE, TABLET, LAPTOP) */}
-      <header className="sticky top-0 z-40 border-b border-[#E4E9E8] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+    <div className="min-h-screen pb-24 text-[#102427] md:pb-12">
+      {/* FROSTED GLASS APP HEADER (MOBILE, TABLET, LAPTOP) */}
+      <header className="sticky top-0 z-40 border-b border-white/70 bg-white/80 shadow-2xs backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           {/* App Brand & Logo */}
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             <AppLogo size="sm" />
             <div className="min-w-0">
-              <h1 className="truncate text-base font-extrabold tracking-tight text-[#084C52] sm:text-lg">
+              <h1 className="truncate text-base font-extrabold tracking-tight text-[#063B3F] sm:text-lg">
                 MediCare Companion
               </h1>
               <p className="truncate text-[11px] font-semibold text-[#526D73]">
@@ -575,16 +575,16 @@ export function App() {
           </div>
 
           {/* Desktop / Tablet Navigation Tabs */}
-          <nav className="hidden items-center gap-1 rounded-2xl border border-[#DCEAEA] bg-[#F4FAFA] p-1 md:flex">
+          <nav className="hidden items-center gap-1 rounded-2xl border border-[#DCEAEA] bg-[#F2F8F8]/90 p-1 shadow-2xs md:flex">
             {navItems.map(({ key, label, icon: Icon, badge }) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setActiveTab(key)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition cursor-pointer lg:text-sm ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer lg:text-sm ${
                   activeTab === key
-                    ? 'bg-[#0D7377] text-white shadow-xs'
-                    : 'text-[#4B646B] hover:bg-white'
+                    ? 'bg-gradient-to-r from-[#0B5D60] to-[#0F766E] text-white shadow-sm'
+                    : 'text-[#4B646B] hover:bg-white hover:text-[#102427]'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -593,7 +593,7 @@ export function App() {
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
                       activeTab === key
-                        ? 'bg-white text-[#0D7377]'
+                        ? 'bg-white text-[#0B5D60]'
                         : 'bg-[#DC2626] text-white'
                     }`}
                   >
@@ -605,19 +605,19 @@ export function App() {
           </nav>
 
           {/* Language Switcher + Install App Button */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {installPrompt && (
               <button
                 type="button"
                 onClick={handleInstallApp}
-                className="hidden items-center gap-1.5 rounded-xl bg-[#16A34A] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#15803D] cursor-pointer sm:inline-flex"
+                className="hidden items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#15803D] to-[#16A34A] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105 cursor-pointer sm:inline-flex"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Install App</span>
               </button>
             )}
 
-            <div className="flex items-center gap-0.5 rounded-xl border border-[#DCEAEA] bg-[#F4FAFA] p-0.5">
+            <div className="flex items-center gap-0.5 rounded-xl border border-[#DCEAEA] bg-[#F2F8F8] p-0.5">
               {(['en', 'te', 'hi'] as Language[]).map((lang) => (
                 <button
                   key={lang}
@@ -627,7 +627,7 @@ export function App() {
                   }
                   className={`rounded-lg px-2 py-1 text-[11px] font-extrabold transition cursor-pointer sm:px-2.5 sm:text-xs ${
                     voiceSettings.language === lang
-                      ? 'bg-[#0D7377] text-white'
+                      ? 'bg-[#0B5D60] text-white shadow-2xs'
                       : 'text-[#4B646B] hover:bg-white'
                   }`}
                 >
@@ -783,8 +783,8 @@ export function App() {
         )}
       </main>
 
-      {/* MOBILE BOTTOM NATIVE-STYLE APP NAVIGATION BAR */}
-      <nav className="fixed right-0 bottom-0 left-0 z-40 border-t border-[#DCEAEA] bg-white/95 px-2 pt-1.5 backdrop-blur-md pb-safe md:hidden">
+      {/* MOBILE FLOATING BOTTOM NATIVE APP NAVIGATION BAR */}
+      <nav className="fixed right-3 bottom-2.5 left-3 z-40 rounded-3xl border border-white/80 bg-white/90 px-2 pt-1.5 shadow-xl shadow-[#0B5D60]/12 backdrop-blur-xl pb-safe md:hidden">
         <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
           {navItems.map(({ key, label, icon: Icon, badge }) => (
             <button
@@ -793,7 +793,7 @@ export function App() {
               onClick={() => setActiveTab(key)}
               className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[11px] font-extrabold transition cursor-pointer ${
                 activeTab === key
-                  ? 'bg-[#E6F4F3] text-[#084C52]'
+                  ? 'bg-gradient-to-b from-[#E6F6F5] to-[#D5F0EE] text-[#084C52]'
                   : 'text-[#64748B]'
               }`}
             >
