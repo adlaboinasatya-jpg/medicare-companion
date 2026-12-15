@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MediCare" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="Theme.DoseVani" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:statusBarColor">#0B5D60</item>
         <item name="android:navigationBarColor">#FFFFFF</item>
     </style>

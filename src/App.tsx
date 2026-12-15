@@ -61,7 +61,8 @@ import { ContactsPanel } from './components/ContactsPanel';
 import { AlertsAndVoicePanel } from './components/AlertsAndVoicePanel';
 import { MedicineAlarmModal } from './components/MedicineAlarmModal';
 
-const STORAGE_KEY = 'medicare-companion-app-v3';
+const STORAGE_KEY = 'dosevani-app-v1';
+const LEGACY_STORAGE_KEY = 'medicare-companion-app-v3';
 const FIVE_MINUTES_SECONDS = 5 * 60; // Exact 5 minutes (300 seconds)
 
 type AppTab = 'schedule' | 'register' | 'contacts' | 'alerts';
@@ -77,7 +78,9 @@ interface PersistedAppState {
 
 function loadAppState(): PersistedAppState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ||
+      localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) {
       return {
         profile: null,
@@ -138,6 +141,7 @@ export function App() {
   const [expiredAlertId, setExpiredAlertId] = useState<string | null>(null);
   const triggeredAutoKeysRef = useRef<Set<string>>(new Set());
   const escalationFiredRef = useRef<boolean>(false);
+  const activeAlarmKeyRef = useRef<string | null>(null);
 
   // PWA Install App prompt
   const [installPrompt, setInstallPrompt] =
@@ -196,27 +200,34 @@ export function App() {
   }, [profile]);
 
   const speakWithSettings = useCallback(
-    (text: string, langOverride?: Language) => {
+    (text: string, langOverride?: Language, onDone?: () => void) => {
       const lang = langOverride ?? voiceSettings.language;
       speakText(text, lang, {
         rate: voiceSettings.rate,
         pitch: voiceSettings.pitch,
         voiceURI: voiceSettings.preferredVoiceURI[lang],
+        onDone,
       });
     },
     [voiceSettings]
   );
 
-  // Launch full-screen medicine alarm popup + clear multilingual voice
+  // Launch full-screen medicine alarm popup:
+  // STEP 1: Speak the full medicine name & exact quantity clearly FIRST (no alarm chime over voice)
+  // STEP 2: Only AFTER the voice finishes speaking, start the repeating alarm chime!
   const launchAlarm = useCallback(
     (medicineId: string, scheduledTime: string, isManualTest = false) => {
       const med = medicines.find((m) => m.id === medicineId);
       if (!med || !profile) return;
 
+      stopRepeatingChime();
+      stopSpeaking();
+
       const todayKey = getTodayDateKey();
       const doseLogKey = makeDoseLogKey(todayKey, med.id, scheduledTime);
 
       escalationFiredRef.current = false;
+      activeAlarmKeyRef.current = doseLogKey;
       setExpiredAlertId(null);
       setSecondsRemaining(FIVE_MINUTES_SECONDS);
       setActiveAlarm({
@@ -231,8 +242,6 @@ export function App() {
         triggeredAutoKeysRef.current.add(doseLogKey);
       }
 
-      startRepeatingChime();
-
       if (voiceSettings.autoSpeak) {
         const spoken = buildAlarmVoiceMessage({
           language: voiceSettings.language,
@@ -242,7 +251,14 @@ export function App() {
           doseAmount: med.doseAmount,
           mealTiming: med.mealTiming,
         });
-        window.setTimeout(() => speakWithSettings(spoken), 400);
+        speakWithSettings(spoken, voiceSettings.language, () => {
+          // Start repeating alarm chime ONLY AFTER the voice announcement finishes
+          if (activeAlarmKeyRef.current === doseLogKey) {
+            startRepeatingChime();
+          }
+        });
+      } else {
+        startRepeatingChime();
       }
     },
     [medicines, profile, speakWithSettings, voiceSettings]
@@ -405,7 +421,7 @@ export function App() {
     } else {
       showToast(
         `5-Min Missed Alert: ${activeAlarmMed.name}`,
-        `Install the MediCare Android App (APK) in Alerts tab for 0-tap automatic SIM SMS, or tap Send SMS.`,
+        `Install the DoseVani Android App (APK) in Alerts tab for 0-tap automatic SIM SMS, or tap Send SMS.`,
         'alert'
       );
     }
@@ -466,6 +482,7 @@ export function App() {
       );
 
       if (activeAlarm?.doseLogKey === key) {
+        activeAlarmKeyRef.current = null;
         setActiveAlarm(null);
         setExpiredAlertId(null);
       }
@@ -629,7 +646,7 @@ export function App() {
             <AppLogo size="sm" />
             <div className="min-w-0">
               <h1 className="truncate text-base font-extrabold tracking-tight text-[#063B3F] sm:text-lg">
-                MediCare Companion
+                DoseVani
               </h1>
               <p className="truncate text-[11px] font-semibold text-[#526D73]">
                 {profile.patientName} • {ui.appTagline}
@@ -945,6 +962,7 @@ export function App() {
           }
           onFastTestExpiry={() => setSecondsRemaining(5)}
           onOpenAutoSetup={() => {
+            activeAlarmKeyRef.current = null;
             stopRepeatingChime();
             stopSpeaking();
             setActiveAlarm(null);
@@ -963,6 +981,7 @@ export function App() {
             )
           }
           onDismiss={() => {
+            activeAlarmKeyRef.current = null;
             stopRepeatingChime();
             stopSpeaking();
             setActiveAlarm(null);

@@ -48,7 +48,7 @@ export function buildMissedMedicineMessage(params: {
   doseLabel: string;
   scheduledTime12h: string;
 }): string {
-  return `MediCare Alert: ${params.patientName} did NOT take "${params.medicineName}" (${params.doseLabel}) scheduled for ${params.scheduledTime12h} within 5 minutes. Please call or check on ${params.patientName} immediately.`;
+  return `DoseVani Alert: ${params.patientName} did NOT take "${params.medicineName}" (${params.doseLabel}) scheduled for ${params.scheduledTime12h} within 5 minutes. Please check on ${params.patientName} immediately.`;
 }
 
 export function buildRefillReminderMessage(params: {
@@ -64,9 +64,9 @@ export function buildRefillReminderMessage(params: {
       params.doseAmount > 0
         ? Math.floor(params.remainingCount / params.doseAmount)
         : 0;
-    return `MediCare Refill Reminder: Syrup "${params.medicineName}" for ${params.patientName} is running low — only ${params.remainingCount} ml (${dosesLeft} doses left out of ${params.sheetTotalCount} ml). Please buy a new bottle soon.`;
+    return `DoseVani Refill Reminder: Syrup "${params.medicineName}" for ${params.patientName} is running low — only ${params.remainingCount} ml (${dosesLeft} doses left out of ${params.sheetTotalCount} ml). Please buy a new bottle soon.`;
   }
-  return `MediCare Refill Reminder: "${params.medicineName}" for ${params.patientName} is running low — only ${params.remainingCount} tablet${
+  return `DoseVani Refill Reminder: "${params.medicineName}" for ${params.patientName} is running low — only ${params.remainingCount} tablet${
     params.remainingCount === 1 ? '' : 's'
   } left in the sheet of ${params.sheetTotalCount}. Please buy a new sheet before it finishes!`;
 }

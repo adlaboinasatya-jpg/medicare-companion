@@ -5,6 +5,8 @@ export interface AndroidMediCareBridge {
   isAutoSmsReady?: () => boolean;
   requestSmsPermission?: () => void;
   sendAutoSms?: (phone: string, message: string) => string;
+  speakNative?: (text: string, langCode: string, pitch: number, rate: number) => boolean;
+  stopNativeSpeech?: () => void;
 }
 
 declare global {

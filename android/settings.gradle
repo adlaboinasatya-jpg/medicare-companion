@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MediCareCompanion"
+rootProject.name = "DoseVani"
 include(":app")

@@ -28,6 +28,7 @@ export class ErrorBoundary extends React.Component<
 
   handleSafeReset = () => {
     try {
+      localStorage.removeItem('dosevani-app-v1');
       localStorage.removeItem('medicare-companion-app-v3');
     } catch {
       // ignore storage errors
@@ -44,7 +45,7 @@ export class ErrorBoundary extends React.Component<
               <ShieldAlert className="h-7 w-7" />
             </div>
             <h1 className="mt-4 text-xl font-extrabold">
-              MediCare Companion Recovered Safely
+              DoseVani Recovered Safely
             </h1>
             <p className="mt-2 text-sm font-medium text-[#526468]">
               An unexpected display issue occurred. Your medicine reminders are safe — tap below to refresh the screen.

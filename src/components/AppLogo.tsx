@@ -19,7 +19,7 @@ export const AppLogo: React.FC<AppLogoProps> = ({ size = 'md', className = '' })
     >
       <img
         src={`${import.meta.env.BASE_URL}icon-512.png`}
-        alt="MediCare Companion Logo"
+        alt="DoseVani Logo"
         onError={(e) => {
           e.currentTarget.src = `${import.meta.env.BASE_URL}logo.svg`;
         }}

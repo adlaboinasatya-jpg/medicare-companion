@@ -4,6 +4,23 @@ import { LANGUAGE_META } from '../data/translations';
 let audioCtx: AudioContext | null = null;
 let alarmIntervalId: number | null = null;
 let cachedVoices: SpeechSynthesisVoice[] = [];
+let pendingSpeechTimeoutId: number | null = null;
+
+declare global {
+  interface Window {
+    __onNativeSpeechDone?: () => void;
+  }
+}
+
+function clearPendingSpeechCallback(): void {
+  if (pendingSpeechTimeoutId !== null) {
+    window.clearTimeout(pendingSpeechTimeoutId);
+    pendingSpeechTimeoutId = null;
+  }
+  if (typeof window !== 'undefined') {
+    window.__onNativeSpeechDone = undefined;
+  }
+}
 
 function refreshVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -27,6 +44,8 @@ export interface SpeechOptions {
   rate?: number;
   pitch?: number;
   voiceURI?: string;
+  /** Fired strictly AFTER the full spoken message finishes */
+  onDone?: () => void;
 }
 
 function getAudioContext(): AudioContext | null {
@@ -50,23 +69,23 @@ export function playGentleChime(): void {
   if (!ctx) return;
 
   const now = ctx.currentTime;
-  const notes = [523.25, 659.25, 783.99]; // C5 -> E5 -> G5
+  const notes = [523.25, 659.25, 783.99, 1046.5]; // Clear warm ascending alarm chime
 
   notes.forEach((freq, idx) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now + idx * 0.22);
+    osc.frequency.setValueAtTime(freq, now + idx * 0.18);
 
-    gain.gain.setValueAtTime(0.001, now + idx * 0.22);
-    gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.22 + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.55);
+    gain.gain.setValueAtTime(0.001, now + idx * 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.24, now + idx * 0.18 + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.5);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
 
-    osc.start(now + idx * 0.22);
-    osc.stop(now + idx * 0.22 + 0.6);
+    osc.start(now + idx * 0.18);
+    osc.stop(now + idx * 0.18 + 0.55);
   });
 }
 
@@ -81,7 +100,7 @@ export function playSuccessChime(): void {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now + idx * 0.14);
     gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-    gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.14 + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.4);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -101,7 +120,7 @@ export function playAlertPing(): void {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now + idx * 0.15);
     gain.gain.setValueAtTime(0.001, now + idx * 0.15);
-    gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.15 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.15 + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.15 + 0.14);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -115,7 +134,7 @@ export function startRepeatingChime(): void {
   playGentleChime();
   alarmIntervalId = window.setInterval(() => {
     playGentleChime();
-  }, 6000);
+  }, 4500);
 }
 
 export function stopRepeatingChime(): void {
@@ -145,7 +164,6 @@ function scoreVoice(voice: SpeechSynthesisVoice, language: Language): number {
     return -1;
   }
 
-  // Strongly prefer crisp Neural / Online / Google / Natural voices for clear suitable pitch
   if (name.includes('natural')) score += 60;
   if (name.includes('neural')) score += 55;
   if (name.includes('online')) score += 45;
@@ -223,20 +241,63 @@ export function speakText(
   language: Language,
   options: SpeechOptions = {}
 ): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  if (typeof window === 'undefined') {
+    options.onDone?.();
+    return;
+  }
+
+  clearPendingSpeechCallback();
+
+  const defaultRate = language === 'en' ? 0.93 : 0.96;
+  const rate = Math.min(1.15, Math.max(0.78, options.rate ?? defaultRate));
+  const pitch = Math.min(1.2, Math.max(0.85, options.pitch ?? 1.0));
+  const cleanText = text.replace(/[()[\]"]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  let doneCalled = false;
+  const fireDoneOnce = () => {
+    if (doneCalled) return;
+    doneCalled = true;
+    clearPendingSpeechCallback();
+    options.onDone?.();
+  };
+
+  // 1. Prefer Native Android TextToSpeech when running inside the DoseVani Android App!
+  //    (Android WebView's browser speechSynthesis is often silent/unsupported, whereas
+  //    native Android TextToSpeech speaks loud & clear in English, Telugu, and Hindi.)
+  const nativeBridge = window.AndroidMediCare;
+  if (nativeBridge?.speakNative) {
+    try {
+      window.__onNativeSpeechDone = fireDoneOnce;
+      const estimatedMs = Math.max(4500, Math.min(16000, cleanText.length * 95));
+      pendingSpeechTimeoutId = window.setTimeout(fireDoneOnce, estimatedMs);
+      const started = nativeBridge.speakNative(cleanText, language, pitch, rate);
+      if (started) {
+        return;
+      }
+      // If native TTS wasn't ready yet, fall through to Web Speech or fireDoneOnce
+      clearPendingSpeechCallback();
+    } catch {
+      clearPendingSpeechCallback();
+    }
+  }
+
+  // 2. Web Speech API for Chrome, Safari, Edge on Mobiles, Tablets & Laptops
+  if (!('speechSynthesis' in window)) {
+    fireDoneOnce();
+    return;
+  }
+
   try {
     window.speechSynthesis.cancel();
     const targetLang = LANGUAGE_META[language].speechLang;
     const selectedVoice = getBestVoice(language, options.voiceURI);
+    const phrases = splitIntoClearPhrases(cleanText);
 
-    // Calibrated natural defaults: clear voice, suitable pitch (1.0), warm pace
-    const defaultRate = language === 'en' ? 0.93 : 0.96;
-    const rate = Math.min(1.15, Math.max(0.78, options.rate ?? defaultRate));
-    const pitch = Math.min(1.2, Math.max(0.85, options.pitch ?? 1.0));
+    // Safety timer in case a browser never fires onend
+    const fallbackMs = Math.max(5000, Math.min(18000, cleanText.length * 105));
+    pendingSpeechTimeoutId = window.setTimeout(fireDoneOnce, fallbackMs);
 
-    const phrases = splitIntoClearPhrases(text);
-
-    phrases.forEach((phrase) => {
+    phrases.forEach((phrase, idx) => {
       const utterance = new SpeechSynthesisUtterance(phrase);
       utterance.lang = selectedVoice?.lang || targetLang;
       utterance.rate = rate;
@@ -247,15 +308,28 @@ export function speakText(
         utterance.voice = selectedVoice;
       }
 
+      if (idx === phrases.length - 1) {
+        utterance.onend = fireDoneOnce;
+        utterance.onerror = fireDoneOnce;
+      }
+
       window.speechSynthesis.speak(utterance);
     });
   } catch {
-    // Gracefully ignore speech synthesis failures on unsupported environments
+    fireDoneOnce();
   }
 }
 
 export function stopSpeaking(): void {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
+  clearPendingSpeechCallback();
+  if (typeof window !== 'undefined') {
+    try {
+      window.AndroidMediCare?.stopNativeSpeech?.();
+    } catch {
+      // ignore
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
   }
 }

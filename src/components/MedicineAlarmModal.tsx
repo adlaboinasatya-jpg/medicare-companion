@@ -298,7 +298,7 @@ export const MedicineAlarmModal: React.FC<MedicineAlarmModalProps> = ({
                   {expiredAlert?.autoStatus === 'not_configured' && (
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/90 px-3 py-2 text-[11px] font-bold text-[#7F1D1D]">
                       <span>
-                        Install the MediCare Android App (APK) to send this SMS automatically via SIM with 0 taps.
+                        Install the DoseVani Android App (APK) to send this SMS automatically via SIM with 0 taps.
                       </span>
                       <button
                         type="button"

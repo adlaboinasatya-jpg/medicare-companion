@@ -93,7 +93,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   Personal Medicine Care App
                 </span>
                 <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                  MediCare Companion
+                  DoseVani
                 </h1>
                 <p className="text-xs font-medium text-white/80 sm:text-sm">
                   {ui.appTagline}
@@ -137,7 +137,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             Set Up Patient &amp; Family Contacts
           </h2>
           <p className="mx-auto mt-1.5 max-w-xl text-sm font-medium text-[#526D73]">
-            Enter the patient&rsquo;s details and the family member who should receive 5-minute missed-medicine alerts on SMS &amp; WhatsApp.
+            Enter the patient&rsquo;s details and the family member who should receive automatic 5-minute missed-medicine SMS alerts.
           </p>
         </div>
 

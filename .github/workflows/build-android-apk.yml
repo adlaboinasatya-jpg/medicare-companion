@@ -1,4 +1,4 @@
-name: Build & Release MediCare Android APK (Auto-SMS)
+name: Build & Release DoseVani Android APK (Voice + Auto-SMS)
 
 on:
   push:
@@ -37,23 +37,23 @@ jobs:
       - name: Generate Release Signing Keystore
         run: |
           keytool -genkeypair -v \
-            -keystore /tmp/medicare-release.jks \
+            -keystore /tmp/dosevani-release.jks \
             -storetype PKCS12 \
             -keyalg RSA \
             -keysize 2048 \
             -validity 10000 \
-            -alias medicare \
-            -storepass "MediCareRelease2026!" \
-            -keypass "MediCareRelease2026!" \
-            -dname "CN=MediCare Companion, OU=HealthCare, O=MediCare Companion, L=Hyderabad, S=Telangana, C=IN"
+            -alias dosevani \
+            -storepass "DoseVaniRelease2026!" \
+            -keypass "DoseVaniRelease2026!" \
+            -dname "CN=DoseVani, OU=HealthCare, O=DoseVani, L=Hyderabad, S=Telangana, C=IN"
 
-      - name: Build Signed Release APK
+      - name: Build Signed DoseVani Release APK
         working-directory: android
         env:
-          MEDICARE_KEYSTORE_PATH: /tmp/medicare-release.jks
-          MEDICARE_KEYSTORE_PASS: MediCareRelease2026!
-          MEDICARE_KEY_ALIAS: medicare
-          MEDICARE_KEY_PASS: MediCareRelease2026!
+          DOSEVANI_KEYSTORE_PATH: /tmp/dosevani-release.jks
+          DOSEVANI_KEYSTORE_PASS: DoseVaniRelease2026!
+          DOSEVANI_KEY_ALIAS: dosevani
+          DOSEVANI_KEY_PASS: DoseVaniRelease2026!
         run: |
           if ! gradle :app:assembleRelease --no-daemon > build.log 2>&1; then
             tail -n 60 build.log
@@ -66,23 +66,23 @@ jobs:
           fi
           tail -n 20 build.log
 
-      - name: Prepare MediCare-Companion.apk
-        run: cp android/app/build/outputs/apk/release/app-release.apk MediCare-Companion.apk
+      - name: Prepare DoseVani.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk DoseVani.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MediCare-Companion-APK
-          path: MediCare-Companion.apk
+          name: DoseVani-APK
+          path: DoseVani.apk
 
-      - name: Publish Latest Release APK to GitHub Releases
+      - name: Publish Latest DoseVani Release APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: MediCare Companion Android App v1.0.1 (Release APK — Automatic SIM SMS)
+          name: DoseVani Android App v1.1.0 (Voice-First Alarm + Automatic SIM SMS)
           body: |
-            Clean release-signed `MediCare-Companion.apk` for Android.
-            Because this is a personal app downloaded directly from GitHub (outside Google Play Store), tap **Download anyway** in Chrome and **More details → Install anyway** if Google Play Protect asks.
-            After opening, tap **Allow** on the SMS permission prompt once for 0-tap automatic SIM SMS alerts.
+            Clean release-signed `DoseVani.apk` for Android.
+            - Speaks the medicine name and exact quantity clearly first (English, Telugu, Hindi) using native Android Text-to-Speech, then starts the alarm chime.
+            - Automatically sends a real SMS via the phone's SIM card to the registered family contact if not marked **TAKEN** within 5 minutes.
           make_latest: true
-          files: MediCare-Companion.apk
+          files: DoseVani.apk

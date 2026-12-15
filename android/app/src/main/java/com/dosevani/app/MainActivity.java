@@ -1,12 +1,15 @@
-package com.medicare.companion;
+package com.dosevani.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.telephony.SmsManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -21,6 +24,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import java.util.ArrayList;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
     private static final String APP_URL =
@@ -29,6 +33,8 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
+    private TextToSpeech textToSpeech;
+    private volatile boolean ttsReady = false;
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
         registerForActivityResult(
@@ -52,6 +58,8 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        initNativeTextToSpeech();
+
         webView = new WebView(this);
         setContentView(webView);
 
@@ -63,7 +71,8 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowFileAccess(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-        webView.addJavascriptInterface(new MediCareBridge(), "AndroidMediCare");
+        // Bridge exposes both Automatic SIM SMS and Native Multilingual Text-to-Speech
+        webView.addJavascriptInterface(new DoseVaniBridge(), "AndroidMediCare");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -115,6 +124,48 @@ public class MainActivity extends AppCompatActivity {
         webView.loadUrl(APP_URL);
     }
 
+    private void initNativeTextToSpeech() {
+        textToSpeech = new TextToSpeech(getApplicationContext(), status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true;
+                try {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+                    textToSpeech.setAudioAttributes(attrs);
+                } catch (Exception ignored) {
+                }
+
+                textToSpeech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {
+                    }
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        notifyWebSpeechDone();
+                    }
+
+                    @Override
+                    public void onError(String utteranceId) {
+                        notifyWebSpeechDone();
+                    }
+                });
+            }
+        });
+    }
+
+    private void notifyWebSpeechDone() {
+        if (webView == null) return;
+        webView.post(() ->
+            webView.evaluateJavascript(
+                "if (window.__onNativeSpeechDone) { window.__onNativeSpeechDone(); }",
+                null
+            )
+        );
+    }
+
     private boolean hasSmsPermission() {
         return ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS)
             == PackageManager.PERMISSION_GRANTED;
@@ -139,7 +190,19 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private class MediCareBridge {
+    @Override
+    protected void onDestroy() {
+        if (textToSpeech != null) {
+            try {
+                textToSpeech.stop();
+                textToSpeech.shutdown();
+            } catch (Exception ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+
+    private class DoseVaniBridge {
         @JavascriptInterface
         public boolean isAutoSmsReady() {
             return hasSmsPermission();
@@ -148,6 +211,59 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void requestSmsPermission() {
             runOnUiThread(MainActivity.this::requestSmsPermissionIfNeeded);
+        }
+
+        @JavascriptInterface
+        public boolean speakNative(String text, String langCode, float pitch, float rate) {
+            if (!ttsReady || textToSpeech == null || text == null || text.trim().isEmpty()) {
+                return false;
+            }
+            try {
+                Locale locale;
+                if ("te".equalsIgnoreCase(langCode)) {
+                    locale = new Locale("te", "IN");
+                } else if ("hi".equalsIgnoreCase(langCode)) {
+                    locale = new Locale("hi", "IN");
+                } else {
+                    locale = new Locale("en", "IN");
+                }
+
+                int langResult = textToSpeech.setLanguage(locale);
+                if (langResult == TextToSpeech.LANG_MISSING_DATA
+                        || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    if ("en".equalsIgnoreCase(langCode)) {
+                        textToSpeech.setLanguage(Locale.US);
+                    }
+                }
+
+                float safePitch = Math.max(0.8f, Math.min(1.25f, pitch));
+                float safeRate = Math.max(0.75f, Math.min(1.2f, rate));
+                textToSpeech.setPitch(safePitch);
+                textToSpeech.setSpeechRate(safeRate);
+
+                String uttId = "dosevani_" + System.currentTimeMillis();
+                Bundle params = new Bundle();
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+                int speakCode = textToSpeech.speak(
+                    text.trim(),
+                    TextToSpeech.QUEUE_FLUSH,
+                    params,
+                    uttId
+                );
+                return speakCode == TextToSpeech.SUCCESS;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void stopNativeSpeech() {
+            if (textToSpeech != null) {
+                try {
+                    textToSpeech.stop();
+                } catch (Exception ignored) {
+                }
+            }
         }
 
         @JavascriptInterface
