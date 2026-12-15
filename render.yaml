@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: medicare-alert-gateway
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server/alert-gateway.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: SERVER_REGION
+        value: primary-render-1
+      - key: ALLOWED_ORIGINS
+        value: https://adlaboinasatya-jpg.github.io
+      - key: ALERT_API_KEY
+        generateValue: true
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_SMS_FROM
+        sync: false
+      - key: TWILIO_WHATSAPP_FROM
+        value: whatsapp:+14155238886
+      - key: RATE_LIMIT_MAX
+        value: "30"
+      - key: RATE_LIMIT_WINDOW_MS
+        value: "60000"
